@@ -46,21 +46,14 @@ class BoundsChartLayer(
     override fun draw(drawer: ICanvasDrawer, chart: IChart) {
         if (hasChanges) {
             path.rewind()
-            // Add upper to path
-            for (i in 1 until upper.size) {
-                if (i == 1) {
-                    val start = chart.toPixel(upper[0])
-                    path.moveTo(start.x, start.y)
+            val outline = upper + lower.reversed()
+            outline.forEachIndexed { index, point ->
+                val next = chart.toPixel(point)
+                if (index == 0) {
+                    path.moveTo(next.x, next.y)
+                } else {
+                    path.lineTo(next.x, next.y)
                 }
-
-                val next = chart.toPixel(upper[i])
-                path.lineTo(next.x, next.y)
-            }
-
-            // Add lower to path
-            for (i in (0..lower.lastIndex).reversed()) {
-                val next = chart.toPixel(lower[i])
-                path.lineTo(next.x, next.y)
             }
 
             path.close()

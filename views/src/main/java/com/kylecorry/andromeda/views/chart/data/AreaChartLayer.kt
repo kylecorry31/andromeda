@@ -71,18 +71,13 @@ class AreaChartLayer(
             }
 
             // Add fill to
-            val fillToPoints =
-                listOfNotNull(
-                    data.lastOrNull()?.copy(y = fillTo),
-                    data.firstOrNull()?.copy(y = fillTo)
-                )
-            for (point in fillToPoints) {
-                val next = chart.toPixel(point)
-                areaPath.lineTo(next.x, next.y)
+            if (data.size > 1) {
+                for (point in listOf(data.last(), data.first())) {
+                    val next = chart.toPixel(point.copy(y = fillTo))
+                    areaPath.lineTo(next.x, next.y)
+                }
+                areaPath.close()
             }
-
-            areaPath.close()
-
         }
 
         if (lineColor.alpha != 0) {

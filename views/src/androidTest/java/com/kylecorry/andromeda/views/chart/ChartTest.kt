@@ -13,6 +13,7 @@ import com.kylecorry.andromeda.views.chart.data.FullAreaChartLayer
 import com.kylecorry.andromeda.views.chart.data.LineChartLayer
 import com.kylecorry.andromeda.views.chart.label.ChartLabelFormatter
 import com.kylecorry.sol.math.Vector2
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,6 +89,45 @@ class ChartTest {
         expected.plot(layers())
 
         assertTrue(draw(chart).sameAs(draw(expected)))
+    }
+
+    @Test
+    fun layersWithoutAnAreaDrawNothing() = onMain {
+        val empty = chart()
+        empty.plot(emptyList())
+        val expected = draw(empty)
+
+        val point = listOf(Vector2(5f, 5f))
+        for (layer in listOf(
+            AreaChartLayer(emptyList(), Color.RED, Color.RED),
+            BoundsChartLayer(emptyList(), emptyList(), Color.RED),
+            AreaChartLayer(point, Color.RED, Color.RED),
+            BoundsChartLayer(point, listOf(Vector2(5f, 5f)), Color.RED)
+        )) {
+            val chart = chart()
+            chart.plot(listOf(layer))
+            assertTrue(layer.javaClass.simpleName, draw(chart).sameAs(expected))
+        }
+    }
+
+    @Test
+    fun boundsCanStartWithASinglePoint() = onMain {
+        val chart = chart()
+        chart.plot(
+            listOf(
+                BoundsChartLayer(
+                    listOf(Vector2(5f, 9f)),
+                    listOf(Vector2(4f, 1f), Vector2(6f, 1f)),
+                    Color.RED
+                )
+            )
+        )
+        val bitmap = draw(chart)
+
+        assertTrue(hasColor(bitmap, Color.RED))
+        // Nothing should be drawn left of the bounds
+        val left = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width / 3, bitmap.height)
+        assertFalse(hasColor(left, Color.RED))
     }
 
     private val longLabels = object : ChartLabelFormatter {
