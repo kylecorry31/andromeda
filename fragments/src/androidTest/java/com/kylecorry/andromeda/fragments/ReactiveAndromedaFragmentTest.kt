@@ -98,6 +98,33 @@ class ReactiveAndromedaFragmentTest {
     }
 
     @Test
+    fun replacedBackgroundMemoIsNotRetried() {
+        val runs = mutableListOf<Int>()
+        var key = 0
+        fragment.update = {
+            val current = key
+            useBackgroundMemo(current) {
+                runs.add(current)
+                delay(60_000)
+            }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { runs == listOf(0) })
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+        key = 1
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        assertTrue(waitFor { 1 in runs })
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+        runs.clear()
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        assertTrue(waitFor { 1 in runs })
+        Thread.sleep(200)
+        assertEquals(listOf(1), runs)
+    }
+
+    @Test
     fun hooksContinueAfterEffectsAreCleanedUpOnPause() {
         var isActive = false
         val topic = Topic.lazy({ isActive = true }, { isActive = false })

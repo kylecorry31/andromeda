@@ -209,15 +209,23 @@ fun ReactiveComponent.useBackgroundEffect(
     val cancelPrevious = useRef<() -> Unit> {}
     useEffect(*values) {
         cancelPrevious.current()
+        var wasInterrupted = false
         val job = owner.inBackground(
             state,
             cancelWhenBelowState,
             repeat,
-            retryWhenInterrupted = true,
-            block = block
-        )
+            retryWhenInterrupted = true
+        ) {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                wasInterrupted = true
+                throw e
+            }
+        }
         cancelPrevious.current = {
-            if (cancelWhenRerun) {
+            // WHY: Retrying a replaced effect could overwrite the result of the new one
+            if (cancelWhenRerun || (wasInterrupted && !repeat)) {
                 job.cancel()
             }
         }
