@@ -9,7 +9,6 @@ import com.kylecorry.andromeda.preferences.IPreferences
 import com.kylecorry.andromeda.preferences.SharedPreferences
 import com.kylecorry.sol.time.Time.toZonedDateTime
 import java.time.Duration
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
@@ -23,46 +22,29 @@ abstract class DailyJobReceiver(
     override fun onReceive(context: Context, intent: Intent?) {
         synchronized(lock) {
             val now = LocalDateTime.now()
-            val cache = getPreferences(context)
-            val lastRun = cache.getLocalDate(getLastRunKey(context))
-            val shouldSend = isEnabled(context) && lastRun != now.toLocalDate()
+            val preferences = getPreferences(context)
+            val schedule = DailySchedule(getScheduledTime(context), tolerance)
+            val dateToRun = if (isEnabled(context)) {
+                schedule.getDateToRun(now, preferences.getLocalDate(getLastRunKey(context)))
+            } else {
+                null
+            }
 
-            val sendTime = LocalDate.now().atTime(getScheduledTime(context))
-            val tomorrowSendTime =
-                LocalDate.now().plusDays(1).atTime(getScheduledTime(context))
-
-            val sendWindowStart = sendTime - tolerance
-            val sendWindowEnd = sendTime + tolerance
-
-            val inWindow = now.isAfter(sendWindowStart) && now.isBefore(sendWindowEnd)
-            val isTooEarly = now.isBefore(sendWindowStart)
-            val isAfterWindow = now.isAfter(sendWindowEnd)
-
-            if (inWindow && shouldSend) {
+            if (dateToRun != null) {
                 Log.d(
                     "ScheduledJobReceiver",
-                    "${this::class.java.simpleName} received a broadcast and executed"
+                    "${this::class.java.simpleName} executing for $dateToRun"
                 )
-                cache.putLocalDate(getLastRunKey(context), now.toLocalDate())
+                preferences.putLocalDate(getLastRunKey(context), dateToRun)
                 execute(context)
-                setAlarm(context, tomorrowSendTime)
-            }
-
-            if (isTooEarly) {
+            } else {
                 Log.d(
                     "ScheduledJobReceiver",
-                    "${this::class.java.simpleName} received a broadcast too early"
+                    "${this::class.java.simpleName} not executing because it is outside the window, it already ran, or it is not enabled"
                 )
-                setAlarm(context, sendTime)
             }
 
-            if (isAfterWindow || (inWindow && !shouldSend)) {
-                Log.d(
-                    "ScheduledJobReceiver",
-                    "${this::class.java.simpleName} received a broadcast too late, it already ran today, or it is not enabled"
-                )
-                setAlarm(context, tomorrowSendTime)
-            }
+            setAlarm(context, schedule.getNextRun(now, dateToRun))
         }
     }
 

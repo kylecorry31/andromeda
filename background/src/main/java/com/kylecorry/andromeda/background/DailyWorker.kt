@@ -11,7 +11,6 @@ import com.kylecorry.andromeda.preferences.IPreferences
 import com.kylecorry.andromeda.preferences.SharedPreferences
 import com.kylecorry.sol.time.Time.toZonedDateTime
 import java.time.Duration
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
@@ -22,8 +21,6 @@ abstract class DailyWorker(
     private val wakelockDuration: Duration? = null,
     private val getPreferences: (Context) -> IPreferences = { SharedPreferences(it) }
 ) : CoroutineWorker(context, params) {
-
-    private val lock = Any()
 
     override suspend fun doWork(): Result {
 
@@ -40,60 +37,32 @@ abstract class DailyWorker(
         try {
             val context = applicationContext
 
-            val jobState = synchronized(lock) {
-                val now = LocalDateTime.now()
-                val cache = getPreferences(context)
-                val lastRun = cache.getLocalDate(getLastRunKey(context))
-                val shouldSend = isEnabled(context) && lastRun != now.toLocalDate()
-
-                val sendTime = LocalDate.now().atTime(getScheduledTime(context))
-                val tomorrowSendTime =
-                    LocalDate.now().plusDays(1).atTime(getScheduledTime(context))
-
-                val sendWindowStart = sendTime - tolerance
-                val sendWindowEnd = sendTime + tolerance
-
-                val inWindow = now.isAfter(sendWindowStart) && now.isBefore(sendWindowEnd)
-                val isTooEarly = now.isBefore(sendWindowStart)
-                val isAfterWindow = now.isAfter(sendWindowEnd)
-
-                if (inWindow && shouldSend) {
-                    Log.d(
-                        javaClass.simpleName,
-                        "Received a broadcast and executed"
-                    )
-                    cache.putLocalDate(getLastRunKey(context), now.toLocalDate())
-                    return@synchronized true to tomorrowSendTime
-                }
-
-                if (isTooEarly) {
-                    Log.d(
-                        javaClass.simpleName,
-                        "Received a broadcast too early"
-                    )
-                    return@synchronized false to sendTime
-                }
-
-                if (isAfterWindow || (inWindow && !shouldSend)) {
-                    Log.d(
-                        javaClass.simpleName,
-                        "Received a broadcast too late, it already ran today, or it is not enabled"
-                    )
-                }
-
-                return@synchronized false to tomorrowSendTime
+            val now = LocalDateTime.now()
+            val preferences = getPreferences(context)
+            val schedule = DailySchedule(getScheduledTime(context), tolerance)
+            val dateToRun = if (isEnabled(context)) {
+                schedule.getDateToRun(now, preferences.getLocalDate(getLastRunKey(context)))
+            } else {
+                null
             }
 
             try {
-                if (jobState.first) {
+                if (dateToRun != null) {
+                    Log.d(javaClass.simpleName, "Executing for $dateToRun")
+                    preferences.putLocalDate(getLastRunKey(context), dateToRun)
                     val foregroundInfo = getForegroundInfo(context)
                     if (foregroundInfo != null) {
                         setForeground(foregroundInfo)
                     }
                     execute(context)
+                } else {
+                    Log.d(
+                        javaClass.simpleName,
+                        "Not executing because it is outside the window, it already ran, or it is not enabled"
+                    )
                 }
             } finally {
-                setAlarm(context, jobState.second)
+                setAlarm(context, schedule.getNextRun(now, dateToRun))
             }
         } finally {
             wakelock?.release()
