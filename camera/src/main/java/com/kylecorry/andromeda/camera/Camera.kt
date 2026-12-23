@@ -53,6 +53,7 @@ import java.io.File
 import java.io.OutputStream
 import java.time.Duration
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -134,6 +135,8 @@ class Camera(
                 Log.i("Camera", "Unable to open camera because task was cancelled")
             } catch (e: InterruptedException) {
                 Log.i("Camera", "Unable to open camera because task was interrupted")
+            } catch (e: ExecutionException) {
+                Log.e("Camera", "Unable to open camera", e)
             }
             val resolutionSelector = getResolutionSelector()
             preview = Preview.Builder()
@@ -198,15 +201,21 @@ class Camera(
 
             preview?.setSurfaceProvider(previewView?.surfaceProvider)
 
-            camera = cameraProvider?.bindToLifecycle(
-                lifecycleOwner,
-                cameraSelector ?: CameraSelector.DEFAULT_BACK_CAMERA,
-                *listOfNotNull(
-                    if (previewView != null) preview else null,
-                    if (analyze) imageAnalysis else null,
-                    imageCapture
-                ).toTypedArray()
-            )
+            try {
+                camera = cameraProvider?.bindToLifecycle(
+                    lifecycleOwner,
+                    cameraSelector ?: CameraSelector.DEFAULT_BACK_CAMERA,
+                    *listOfNotNull(
+                        if (previewView != null) preview else null,
+                        if (analyze) imageAnalysis else null,
+                        imageCapture
+                    ).toTypedArray()
+                )
+            } catch (e: Exception) {
+                // The device may not have the camera, or the lifecycle may already be destroyed
+                Log.e("Camera", "Unable to bind camera", e)
+                return@addListener
+            }
 
             notifyListeners()
         }, ContextCompat.getMainExecutor(context))
