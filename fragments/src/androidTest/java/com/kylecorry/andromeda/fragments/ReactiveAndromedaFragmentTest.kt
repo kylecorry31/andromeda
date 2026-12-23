@@ -6,6 +6,9 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,6 +65,71 @@ class ReactiveAndromedaFragmentTest {
         assertTrue("${fragment.updates} updates", fragment.updates <= 2)
     }
 
+    @Test
+    fun backgroundMemoIsRetriedAfterAPause() {
+        var runs = 0
+        val gate = CompletableDeferred<Unit>()
+        var value: Int? = null
+        fragment.update = {
+            value = useBackgroundMemo {
+                runs++
+                gate.await()
+                5
+            }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { runs == 1 })
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+        gate.complete(Unit)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        assertTrue(waitFor { value == 5 })
+        assertEquals(2, runs)
+
+        // It shouldn't run again once complete
+        scenario.moveToState(Lifecycle.State.STARTED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        Thread.sleep(200)
+        assertEquals(2, runs)
+    }
+
+    @Test
+    fun interruptedBackgroundActionIsNotRetried() {
+        var runs = 0
+        onMain {
+            fragment.inBackground {
+                runs++
+                delay(60_000)
+            }
+        }
+        assertTrue(waitFor { runs == 1 })
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        Thread.sleep(200)
+
+        assertEquals(1, runs)
+    }
+
+    @Test
+    fun backgroundEffectIsNotRetriedWhenItCancelsItself() {
+        var runs = 0
+        fragment.update = {
+            useBackgroundEffect {
+                runs++
+                throw CancellationException()
+            }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { runs == 1 })
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        Thread.sleep(200)
+
+        assertEquals(1, runs)
+    }
+
     private fun onMain(action: () -> Unit) = onActivity { action() }
 
     private fun onActivity(action: (TestActivity) -> Unit) {
@@ -70,6 +138,7 @@ class ReactiveAndromedaFragmentTest {
 
     class TestFragment : ReactiveAndromedaFragment() {
         var updates = 0
+        var update: TestFragment.() -> Unit = {}
 
         override fun onCreateView(
             inflater: LayoutInflater,
@@ -80,6 +149,7 @@ class ReactiveAndromedaFragmentTest {
         override fun onUpdate() {
             super.onUpdate()
             updates++
+            update()
         }
 
         fun schedule(interval: Long) = scheduleUpdates(interval)

@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
@@ -109,10 +110,19 @@ inline fun LifecycleOwner.repeatInBackground(
     }
 }
 
+/**
+ * Runs a block in the background
+ * @param state The minimum state required to run the block
+ * @param cancelWhenBelowState True to cancel the block when the state falls below the minimum state
+ * @param repeat True to run the block every time the minimum state is reached
+ * @param retryWhenInterrupted True to run the block again if it was cancelled because the state fell below the minimum state. The block should be safe to run more than once.
+ * @param block The block to run
+ */
 fun LifecycleOwner.inBackground(
     state: BackgroundMinimumState = BackgroundMinimumState.Resumed,
     cancelWhenBelowState: Boolean = true,
     repeat: Boolean = false,
+    retryWhenInterrupted: Boolean = false,
     block: suspend CoroutineScope.() -> Unit
 ): Job {
     val minimumState = when (state) {
@@ -141,10 +151,14 @@ fun LifecycleOwner.inBackground(
             var isComplete = false
             repeatOnLifecycle(minimumState) {
                 if (!isComplete) {
+                    var isInterrupted = false
                     try {
                         block()
+                    } catch (e: CancellationException) {
+                        isInterrupted = !isActive
+                        throw e
                     } finally {
-                        if (!repeat) {
+                        if (!repeat && !(retryWhenInterrupted && isInterrupted)) {
                             isComplete = true
                             this.cancel()
                         }
@@ -192,7 +206,13 @@ fun ReactiveComponent.useBackgroundEffect(
 ) {
     val owner = useLifecycleOwner(false)
     useEffectWithCleanup(*values) {
-        val job = owner.inBackground(state, cancelWhenBelowState, repeat, block)
+        val job = owner.inBackground(
+            state,
+            cancelWhenBelowState,
+            repeat,
+            retryWhenInterrupted = true,
+            block = block
+        )
         return@useEffectWithCleanup {
             if (cancelWhenRerun) {
                 job.cancel()
@@ -208,7 +228,7 @@ fun ReactiveComponent.useBackgroundCallback(
     callback: suspend CoroutineScope.() -> Unit
 ): () -> Job {
     val owner = useLifecycleOwner(false)
-    return useMemo(*values) { { owner.inBackground(state, cancelWhenBelowState, false, callback) } }
+    return useMemo(*values) { { owner.inBackground(state, cancelWhenBelowState, block = callback) } }
 }
 
 fun <R> ReactiveComponent.useBackgroundCallback(
