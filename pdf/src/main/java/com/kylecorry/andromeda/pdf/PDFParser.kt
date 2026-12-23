@@ -87,7 +87,7 @@ internal class PDFParser {
                         val objectIndices = decoded
                             .copyOfRange(0, first)
                             .decodeToString()
-                            .split(' ')
+                            .split(Regex("\\s+"))
                             .mapNotNull { it.toIntCompat() }
                             .chunked(2)
                             .map { it[0] to it[1] } + listOf(-1 to decoded.size - first)
