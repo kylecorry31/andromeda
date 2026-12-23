@@ -9,6 +9,17 @@ object DecimalFormatter {
     private val formatterMap = ConcurrentHashMap<Int, DecimalFormat>()
     private val strictFormatterMap = ConcurrentHashMap<Int, DecimalFormat>()
 
+    /**
+     * Converts a number to a string without scientific notation or localization, for use in file formats and URIs
+     */
+    fun toPlainString(number: Double): String {
+        return if (number.isFinite()) {
+            number.toBigDecimal().toPlainString()
+        } else {
+            number.toString()
+        }
+    }
+
     fun format(number: Number, decimalPlaces: Int, strict: Boolean = true): String {
         if (number.toDouble().isNaN() || number.toDouble().isInfinite()){
             return "-"

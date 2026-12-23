@@ -3,6 +3,7 @@ package com.kylecorry.andromeda.core.math
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import java.util.stream.Stream
 
@@ -12,6 +13,20 @@ internal class DecimalFormatterTest {
     @MethodSource("provideValues")
     fun format(value: Number, places: Int, strict: Boolean, expected: String) {
         assertEquals(expected, DecimalFormatter.format(value, places, strict))
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "37.778259, 37.778259",
+        "31.0, 31.0",
+        "0.0001, 0.00010",
+        "-0.000001, -0.0000010",
+        "12345678.0, 12345678",
+        "NaN, NaN",
+        "Infinity, Infinity",
+    )
+    fun toPlainString(value: Double, expected: String) {
+        assertEquals(expected, DecimalFormatter.toPlainString(value))
     }
 
     companion object {

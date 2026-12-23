@@ -2,6 +2,7 @@ package com.kylecorry.andromeda.core.system
 
 import android.net.Uri
 import android.os.Parcelable
+import com.kylecorry.andromeda.core.math.DecimalFormatter
 import com.kylecorry.andromeda.core.units.CoordinateParceler
 import com.kylecorry.sol.units.Coordinate
 import kotlinx.parcelize.IgnoredOnParcel
@@ -22,7 +23,8 @@ data class GeoUri(
     val uri: Uri = toString().toUri()
 
     override fun toString(): String {
-        val base = "geo:${coordinate.latitude.roundPlaces(6)},${coordinate.longitude.roundPlaces(6)}"
+        val base = listOf(coordinate.latitude, coordinate.longitude)
+            .joinToString(",", "geo:") { DecimalFormatter.toPlainString(it.roundPlaces(6)) }
         val elevation = if (altitude != null) ",${altitude.roundPlaces(2)}" else ""
         val query = if (queryParameters.isEmpty()) {
             ""

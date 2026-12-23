@@ -189,6 +189,17 @@ class GPXParserTest {
     }
 
     @Test
+    fun coordinatesNearZeroAreNotInScientificNotation() {
+        val waypoint = GPXWaypoint(Coordinate(-0.0001, 0.00001), null, null)
+        val data = GPXData(listOf(waypoint), emptyList(), emptyList())
+
+        val xml = GPXParser.toGPX(data, "Trail Sense")
+
+        assertTrue(xml, xml.contains("""<wpt lat="-0.00010" lon="0.000010">"""))
+        assertEquals(data, GPXParser.parse(xml))
+    }
+
+    @Test
     fun toGPX() {
         val replaceRegex = ">\\s+".toRegex()
         val xml = gpx.replace(replaceRegex, ">")

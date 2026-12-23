@@ -5,6 +5,7 @@ import android.text.TextUtils
 import com.kylecorry.luna.text.toDoubleCompat
 import com.kylecorry.luna.text.toFloatCompat
 import com.kylecorry.luna.text.toLongCompat
+import com.kylecorry.andromeda.core.math.DecimalFormatter
 import com.kylecorry.andromeda.core.tryOrDefault
 import com.kylecorry.andromeda.core.ui.Colors
 import com.kylecorry.andromeda.xml.XMLConvert
@@ -242,8 +243,8 @@ object GPXParser {
 
         return XMLNode(
             tag, mapOf(
-                "lat" to waypoint.coordinate.latitude.toString(),
-                "lon" to waypoint.coordinate.longitude.toString()
+                "lat" to DecimalFormatter.toPlainString(waypoint.coordinate.latitude),
+                "lon" to DecimalFormatter.toPlainString(waypoint.coordinate.longitude)
             ), null, children
         )
     }

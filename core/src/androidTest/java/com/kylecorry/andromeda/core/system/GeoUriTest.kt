@@ -16,6 +16,14 @@ internal class GeoUriTest {
         }
     }
 
+    @Test
+    fun coordinatesNearZeroAreNotInScientificNotation() {
+        val uri = GeoUri(Coordinate(-0.0001, 0.00001))
+
+        assertEquals("geo:-0.00010,0.000010", uri.toString())
+        assertEquals(uri.coordinate, GeoUri.from(uri.uri)?.coordinate)
+    }
+
     companion object {
         fun provideGeo(): Stream<Pair<Uri, GeoUri?>> {
             return Stream.of(
