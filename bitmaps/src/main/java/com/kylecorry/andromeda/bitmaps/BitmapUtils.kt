@@ -165,7 +165,11 @@ object BitmapUtils {
             val rowPadding = rowStride - pixelStride * width
             val bitmap = createBitmap(width + rowPadding / pixelStride, height)
             bitmap.copyPixelsFromBuffer(buffer)
-            bitmap
+            val cropped = Bitmap.createBitmap(bitmap, 0, 0, width, height)
+            if (cropped != bitmap) {
+                bitmap.recycle()
+            }
+            cropped
         }
 
         return if (rotation != 0f) {
