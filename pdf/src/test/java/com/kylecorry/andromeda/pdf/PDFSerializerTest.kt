@@ -91,6 +91,14 @@ startxref
         assertEquals(List(2) { PDFValue.PDFName("/Viewport") }, types)
     }
 
+    @ParameterizedTest
+    @MethodSource("provideStreams")
+    fun deserializeStream(properties: String, start: String, content: String, end: String, expected: String) {
+        val pdf = "1 0 obj\n<<$properties>>\n${start}${content}${end}\nendobj\n"
+        val actual = PDFSerializer().deserialize(pdf.byteInputStream()).single().content.last()
+        assertEquals(PDFValue.PDFStream(expected.toByteArray()), actual)
+    }
+
     private fun assertEquals(expected: PDFValue.PDFObject, actual: PDFValue.PDFObject) {
         assertEquals(expected.id, actual.id)
         assertEquals(expected.content, actual.content)
@@ -98,6 +106,25 @@ startxref
 
 
     companion object {
+
+        @JvmStatic
+        fun provideStreams(): Stream<Arguments> {
+            val padded = "\n\rab\r\n"
+            return Stream.of(
+                Arguments.of("/Length 6", "stream\n", padded, "endstream", padded),
+                Arguments.of("/Length 6", "stream\n", padded, "\nendstream", padded),
+                Arguments.of("/Length 6", "stream\r\n", padded, "\r\nendstream", padded),
+                Arguments.of("/Length 6", "stream\n", padded, "\rendstream", padded),
+                Arguments.of("/Length 2 0 R", "stream\n", padded, "\nendstream", padded),
+                Arguments.of("/Length 2 0 R", "stream\n", "ab", "\r\nendstream", "ab"),
+                Arguments.of("/Length 2 0 R", "stream\n", "ab", "\rendstream", "ab"),
+                Arguments.of("/Length 2 0 R", "stream\n", "ab", "endstream", "ab"),
+                // The length is wrong
+                Arguments.of("/Length 1", "stream\n", "abc", "\nendstream", "abc"),
+                Arguments.of("/Length 100", "stream\n", "abc", "\nendstream", "abc"),
+                Arguments.of("/Length -1", "stream\n", "", "\nendstream", ""),
+            )
+        }
 
         @JvmStatic
         fun providePdf(): Stream<Arguments> {

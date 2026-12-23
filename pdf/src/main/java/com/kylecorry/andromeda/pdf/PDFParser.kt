@@ -16,8 +16,7 @@ internal class PDFParser {
 
     private val streamStarts = listOf(
         "stream\n",
-        "stream\r",
-        "stream\r\n"
+        "stream\r"
     )
 
     fun parse(pdf: InputStream, ignoreStreams: Boolean = false): List<PDFValue.PDFObject> {
@@ -71,7 +70,12 @@ internal class PDFParser {
                 val isObjectStream = properties?.get("/Type") == PDFValue.PDFName("/ObjStm")
                 val isStreamCompressed =
                     properties?.get("/Filter") == PDFValue.PDFName("/FlateDecode")
-                val s = parseStream(stream, shouldParseStreams || isObjectStream)
+                val s = parseStream(
+                    stream,
+                    shouldParseStreams || isObjectStream,
+                    char == '\r',
+                    (properties?.get("/Length") as? PDFValue.PDFNumber)?.value?.toInt()
+                )
                 if (isObjectStream) {
                     try {
                         val decoded = if (isStreamCompressed) {
@@ -140,13 +144,39 @@ internal class PDFParser {
         ) + subObjects
     }
 
-    private fun parseStream(reader: InputStream, shouldParse: Boolean): ByteArray {
-        return reader.readBytesUntil(
+    private fun parseStream(
+        reader: InputStream,
+        shouldParse: Boolean,
+        startsAfterCarriageReturn: Boolean,
+        length: Int?
+    ): ByteArray {
+        if (startsAfterCarriageReturn) {
+            // Skip the LF in CRLF
+            reader.mark(1)
+            if (reader.read() != '\n'.code) {
+                reader.reset()
+            }
+        }
+
+        val content = reader.readBytesUntil(
             "endstream".toByteArray(),
             shouldParse,
-            trimLines = true,
-            trimStartAndEndOnly = true
+            trimLines = false
         )
+
+        // The end of line before endstream is not part of the stream
+        val endOfLineLength = when {
+            content.endsWith("\r\n") -> 2
+            content.endsWith("\n") || content.endsWith("\r") -> 1
+            else -> 0
+        }
+        val minLength = content.size - endOfLineLength
+        val actualLength = length?.takeIf { it in minLength..content.size } ?: minLength
+        return content.copyOf(actualLength)
+    }
+
+    private fun ByteArray.endsWith(text: String): Boolean {
+        return takeLast(text.length) == text.toByteArray().toList()
     }
 
     private fun isInsideArrayOrString(text: CharSequence): Boolean {
