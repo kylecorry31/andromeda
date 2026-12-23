@@ -17,9 +17,13 @@ object QR {
         height: Int,
         errorCorrection: QRErrorCorrection = QRErrorCorrection.M
     ): Bitmap {
-        val hints = mapOf(
-            EncodeHintType.ERROR_CORRECTION to mapErrorCorrectionLevel(errorCorrection)
-        )
+        val hints = buildMap {
+            put(EncodeHintType.ERROR_CORRECTION, mapErrorCorrectionLevel(errorCorrection))
+            // WHY: Specifying the character set makes the QR code larger, so only do it when the default can't be used
+            if (!Charsets.ISO_8859_1.newEncoder().canEncode(text)) {
+                put(EncodeHintType.CHARACTER_SET, Charsets.UTF_8.name())
+            }
+        }
         val qr = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, width, height, hints)
         val pixels = IntArray(width * height)
         for (y in 0 until height) {
