@@ -18,7 +18,7 @@ class GeospatialPDFParser {
 
         // TODO: Support multiple pages
         val page = getPage(objects)
-        val mediabox = page?.getDoubleArray("/MediaBox") ?: return null
+        val mediabox = page?.let { getMediaBox(it, objects) } ?: return null
 
         // The largest viewport is the main map, others may be insets
         return getViewports(page, objects)
@@ -30,6 +30,22 @@ class GeospatialPDFParser {
                     getMetadata(mediabox, viewport, it, it.getProperties("/GCS", objects))
                 }
             }
+    }
+
+    private fun getMediaBox(
+        page: PDFValue.PDFDictionary,
+        objects: List<PDFValue.PDFObject>
+    ): List<Double> {
+        // The media box can be inherited from a parent
+        val visited = mutableSetOf<PDFValue.PDFDictionary>()
+        var node: PDFValue.PDFDictionary? = page
+        while (node != null && visited.add(node)) {
+            if (node.contains("/MediaBox")) {
+                return node.getDoubleArray("/MediaBox")
+            }
+            node = node.getProperties("/Parent", objects)
+        }
+        return emptyList()
     }
 
     private fun getMetadata(

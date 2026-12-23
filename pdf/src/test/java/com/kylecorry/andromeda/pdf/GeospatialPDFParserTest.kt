@@ -4,10 +4,12 @@ import com.kylecorry.andromeda.core.units.PixelCoordinate
 import com.kylecorry.sol.units.Coordinate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import java.time.Duration
 import java.util.stream.Stream
 
 internal class GeospatialPDFParserTest {
@@ -58,6 +60,14 @@ endobj"""
         assertNull(GeospatialPDFParser().parse(pdf.byteInputStream()))
     }
 
+    @Test
+    fun parseWithCyclicParents() {
+        val pdf = page("[$MAP]", "/Parent 5 0 R") + "\n" + obj(5, "<</Type /Pages /Parent 5 0 R>>")
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            assertNull(GeospatialPDFParser().parse(pdf.byteInputStream()))
+        }
+    }
+
     private fun pdf(measureGcs: String, gcsObject: String) = """%PDF-1.7
 1 0 obj
 << /Type /Page /MediaBox [0 0 612 792] /VP [2 0 R] >>
@@ -86,8 +96,8 @@ $gcsObject
 
         private fun obj(id: Int, content: String) = "$id 0 obj\n$content\nendobj"
 
-        private fun page(viewports: String) =
-            obj(1, "<</Type /Page /VP $viewports $MEDIA_BOX>>")
+        private fun page(viewports: String, properties: String = MEDIA_BOX) =
+            obj(1, "<</Type /Page /VP $viewports $properties>>")
 
         private fun objectStream(separator: String): String {
             val page = "<</Type /Page /VP [3 0 R] $MEDIA_BOX>>"
@@ -119,6 +129,10 @@ $gcsObject
                 // Another page has a larger map
                 page("[2 0 R]") + "\n" + obj(2, MAP) + "\n" +
                         obj(7, "<</Type /Page /VP [8 0 R] $MEDIA_BOX>>") + "\n" + obj(8, LARGE_MAP),
+                // Inherited media box
+                page("[$MAP]", "/Parent 5 0 R") + "\n" +
+                        obj(5, "<</Type /Pages /Kids [1 0 R] /Parent 6 0 R>>") + "\n" +
+                        obj(6, "<</Type /Pages /Kids [5 0 R] $MEDIA_BOX>>"),
                 // Object streams
                 objectStream(" "),
                 objectStream("\n"),
