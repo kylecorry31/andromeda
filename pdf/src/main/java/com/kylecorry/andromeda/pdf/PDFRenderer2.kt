@@ -41,6 +41,8 @@ class PDFRenderer2(
             if (this.page != page || pdfPage == null) {
                 this.page = page
                 pdfPage?.close()
+                // WHY: Opening a page can fail, which must not leave a closed page behind
+                pdfPage = null
                 pdfPage = renderer!!.openPage(page)
             }
 
@@ -60,8 +62,10 @@ class PDFRenderer2(
     }
 
     fun getSize(): Size {
-        val pdfPage = open(0)
-        return Size(pdfPage.width, pdfPage.height)
+        return synchronized(lock) {
+            val pdfPage = open(0)
+            Size(pdfPage.width, pdfPage.height)
+        }
     }
 
     fun toBitmap(
@@ -70,8 +74,6 @@ class PDFRenderer2(
         @ColorInt backgroundColor: Int = Color.WHITE,
         srcRegion: RectF? = null
     ): Bitmap? {
-        val pdfPage = open(page)
-
         val bitmap =
             createBitmap(outputSize.width, outputSize.height)
         if (backgroundColor != Color.TRANSPARENT) {
@@ -100,12 +102,19 @@ class PDFRenderer2(
             null
         }
 
-        pdfPage.render(
-            bitmap,
-            null,
-            transform,
-            PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
-        )
+        try {
+            synchronized(lock) {
+                open(page).render(
+                    bitmap,
+                    null,
+                    transform,
+                    PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                )
+            }
+        } catch (e: Exception) {
+            bitmap.recycle()
+            throw e
+        }
 
         return try {
             if (bitmap.config == config) {
