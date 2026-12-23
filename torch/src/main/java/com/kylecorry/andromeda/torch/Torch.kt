@@ -118,7 +118,7 @@ class Torch(private val context: Context) : ITorch {
             }
         }
 
-        private fun getRearCameraId(context: Context): String? {
+        internal fun getRearCameraId(context: Context): String? {
             return tryOrDefault(null) {
                 val cs = getCameraManager(context)
                 cs?.cameraIdList?.firstOrNull {

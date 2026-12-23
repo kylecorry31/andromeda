@@ -11,12 +11,15 @@ import com.kylecorry.andromeda.core.tryOrLog
 
 class TorchStateChangedTopic(private val context: Context) : BaseTopic<Boolean>() {
 
+    private val rearCameraId by lazy { Torch.getRearCameraId(context) }
     private val handler = Handler(Looper.getMainLooper())
 
     private val callback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             super.onTorchModeChanged(cameraId, enabled)
-            topic.publish(enabled)
+            if (rearCameraId == null || cameraId == rearCameraId) {
+                topic.publish(enabled)
+            }
         }
     }
 
