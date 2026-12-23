@@ -25,6 +25,12 @@ interface IGPS : ISensor, IAltimeter, ISpeedometer {
     val horizontalAccuracy: Float?
 
     /**
+     * Determines if the latest fix contains an altitude. If false, the altitude should not be used.
+     */
+    val hasAltitude: Boolean
+        get() = true
+
+    /**
      * The altitude above MSL in meters
      */
     val mslAltitude: Float?

@@ -90,6 +90,10 @@ class FusedAltimeter(
     }
 
     private fun onGPSUpdate(): Boolean {
+        if (!gps.hasAltitude && (!useMSLAltitude || gps.mslAltitude == null)) {
+            return true
+        }
+
         gpsFilter.update(
             if (useMSLAltitude) gps.mslAltitude ?: gps.altitude else gps.altitude,
             gps.verticalAccuracy,

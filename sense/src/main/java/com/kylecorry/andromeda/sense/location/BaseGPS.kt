@@ -50,6 +50,9 @@ abstract class BaseGPS(
     override var altitude: Float = 0f
         protected set
 
+    override var hasAltitude: Boolean = false
+        protected set
+
     override var mslAltitude: Float? = null
         protected set
 
@@ -139,7 +142,8 @@ abstract class BaseGPS(
 
         eventTimeElapsedNanos = location.elapsedRealtimeNanos
 
-        altitude = if (location.hasAltitude()) location.altitude.toFloat() else 0f
+        hasAltitude = location.hasAltitude()
+        altitude = if (hasAltitude) location.altitude.toFloat() else 0f
 
         val accuracy = if (location.hasAccuracy()) location.accuracy else null
         quality = when {
