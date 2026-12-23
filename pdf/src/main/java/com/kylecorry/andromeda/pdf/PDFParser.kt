@@ -4,7 +4,6 @@ import com.kylecorry.andromeda.compression.Zlib
 import com.kylecorry.luna.text.toIntCompat
 import com.kylecorry.luna.streams.forEachByte
 import com.kylecorry.luna.streams.readBytesUntil
-import com.kylecorry.luna.text.areBracketsBalanced
 import com.kylecorry.sol.math.Range
 import java.io.InputStream
 
@@ -150,6 +149,37 @@ internal class PDFParser {
         )
     }
 
+    private fun isInsideArrayOrString(text: CharSequence): Boolean {
+        var arrayDepth = 0
+        var isInString = false
+        forEachWithStringState(text) { char, inString ->
+            isInString = inString
+            if (!inString && char == '[') {
+                arrayDepth++
+            } else if (!inString && char == ']') {
+                arrayDepth--
+            }
+        }
+        return arrayDepth > 0 || isInString
+    }
+
+    private inline fun forEachWithStringState(
+        text: CharSequence,
+        action: (char: Char, isInString: Boolean) -> Unit
+    ) {
+        var depth = 0
+        var isEscaped = false
+        for (char in text) {
+            when {
+                isEscaped -> isEscaped = false
+                depth > 0 && char == '\\' -> isEscaped = true
+                char == '(' -> depth++
+                depth > 0 && char == ')' -> depth--
+            }
+            action(char, depth > 0)
+        }
+    }
+
     private fun parseDictionary(
         // TODO: Operate on a string instead
         stream: InputStream,
@@ -165,14 +195,14 @@ internal class PDFParser {
             builder.append(char)
 
             // Nested dictionary
-            if (key != null && builder.endsWith("<<")) {
+            if (key != null && builder.endsWith("<<") && !isInsideArrayOrString(builder)) {
                 properties[PDFValue.PDFName(key)] = parseDictionary(stream)
                 builder.clear()
                 key = null
             }
 
             // End of parameters
-            if (builder.endsWith(">>")) {
+            if (builder.endsWith(">>") && !isInsideArrayOrString(builder)) {
                 if (key != null) {
                     properties[PDFValue.PDFName(key)] =
                         parseValues(builder.toString().dropLast(2)).first()
@@ -205,10 +235,7 @@ internal class PDFParser {
             }
 
             // Value end (encountered a new key)
-            val str = builder.toString().trim()
-            val arraysAreBalanced = str.areBracketsBalanced('[', ']')
-            val parensAreBalanced = str.areBracketsBalanced('(', ')')
-            if (key != null && char == '/' && str.trim().length > 1 && arraysAreBalanced && parensAreBalanced) {
+            if (key != null && char == '/' && builder.trim().length > 1 && !isInsideArrayOrString(builder)) {
                 val value = builder.toString().dropLast(1)
                 properties[PDFValue.PDFName(key)] = parseValues(value).first()
                 // Get ready for a new key
@@ -297,32 +324,29 @@ internal class PDFParser {
     }
 
     private fun getRange(text: String, start: Char, end: Char, count: Int = 1): Range<Int>? {
-        val builder = StringBuilder()
         var startCount = 0
         var endCount = 0
         var startIndex: Int? = null
-        var endIndex: Int? = null
-        for (char in text) {
-            builder.append(char)
+        var index = 0
+        forEachWithStringState(text) { char, isInString ->
+            index++
+            if (isInString && start != '(') {
+                return@forEachWithStringState
+            }
             if (char == start) {
                 startCount++
-                if (startIndex == null && startCount == count) {
-                    startIndex = builder.length - count
+                if (startCount == count && startIndex == null) {
+                    startIndex = index - count
                 }
             } else if (char == end) {
                 endCount++
                 if (endCount == startCount && startCount >= count) {
-                    endIndex = builder.length
-                    break
+                    return startIndex?.let { Range(it, index) }
                 }
             }
         }
 
-        if (startIndex == null || endIndex == null) {
-            return null
-        }
-
-        return Range(startIndex, endIndex)
+        return null
     }
 
     private fun parseValues(value: String): List<PDFValue> {

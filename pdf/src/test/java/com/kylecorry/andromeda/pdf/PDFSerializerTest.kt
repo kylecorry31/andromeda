@@ -1,10 +1,12 @@
 package com.kylecorry.andromeda.pdf
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.util.stream.Stream
 
@@ -66,6 +68,27 @@ startxref
         for (i in actual.indices) {
             assertEquals(expected[i], actual[i])
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "[<</Type /Viewport /BBox [0 0 1 1]>> <</Type /Viewport /Measure <</Type /Measure>>>>]",
+            "[<</Type /Viewport /Name (Legend [1)>> <</Type /Viewport>>]",
+            "[<</Type /Viewport /Name (Legend >> \\([1)>> <</Type /Viewport>>]",
+        ]
+    )
+    fun deserializeArrayOfDictionaries(viewports: String) {
+        val pdf = "1 0 obj\n<</Type /Page /VP $viewports /MediaBox [0 0 2 2]>>\nendobj\n"
+
+        val page = PDFSerializer().deserialize(pdf.byteInputStream()).single()
+
+        assertEquals(PDFValue.PDFName("/Page"), page.getProperty<PDFValue>("/Type"))
+        assertTrue(page.hasProperty("/MediaBox"))
+        val types = page.getProperty<PDFValue.PDFArray>("/VP")?.values?.map {
+            (it as PDFValue.PDFDictionary)["/Type"]
+        }
+        assertEquals(List(2) { PDFValue.PDFName("/Viewport") }, types)
     }
 
     private fun assertEquals(expected: PDFValue.PDFObject, actual: PDFValue.PDFObject) {
