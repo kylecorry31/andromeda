@@ -104,11 +104,7 @@ data class ResourceListIcon(
         image.setPadding(padding.roundToInt())
 
         image.requestLayout()
-        if (onClick == null) {
-            image.setOnClickListener(null)
-        } else {
-            image.setOnClickListener { onClick.invoke() }
-        }
+        image.setOnClickAction(onClick)
     }
 
     override fun apply(text: TextView) {
@@ -166,11 +162,7 @@ data class DrawableListIcon(
         image.setPadding(padding.roundToInt())
 
         image.requestLayout()
-        if (onClick == null) {
-            image.setOnClickListener(null)
-        } else {
-            image.setOnClickListener { onClick.invoke() }
-        }
+        image.setOnClickAction(onClick)
     }
 
     override fun apply(text: TextView) {
@@ -211,14 +203,16 @@ data class AsyncListIcon(
         image.setPadding(0)
 
         image.requestLayout()
-        if (onClick == null) {
-            image.setOnClickListener(null)
-        } else {
-            image.setOnClickListener { onClick.invoke() }
-        }
+        image.setOnClickAction(onClick)
     }
 
     override fun apply(text: TextView) {
         // Does not apply to textview
     }
+}
+
+private fun ImageView.setOnClickAction(action: (() -> Unit)?) {
+    setOnClickListener(action?.let { { it() } })
+    // WHY: Setting a listener makes the view clickable even if it is null, which blocks clicks on the list item
+    isClickable = action != null
 }

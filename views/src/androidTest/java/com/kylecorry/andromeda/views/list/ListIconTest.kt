@@ -25,6 +25,30 @@ class ListIconTest {
     private val loads = mutableListOf<String>()
 
     @Test
+    fun iconsAreOnlyClickableWithAnAction() {
+        var clicks = 0
+        val icons = { onClick: (() -> Unit)? ->
+            listOf(
+                ResourceListIcon(android.R.drawable.ic_delete, onClick = onClick),
+                DrawableListIcon(ColorDrawable(Color.RED), onClick = onClick),
+                AsyncListIcon(owner, { load("A") }, onClick = onClick)
+            )
+        }
+        instrumentation.runOnMainSync {
+            for ((withAction, withoutAction) in icons { clicks++ }.zip(icons(null))) {
+                withoutAction.apply(image)
+                assertEquals(false, image.isClickable)
+                withAction.apply(image)
+                assertEquals(true, image.isClickable)
+                image.performClick()
+                withoutAction.apply(image)
+                assertEquals(false, image.isClickable)
+            }
+        }
+        assertEquals(3, clicks)
+    }
+
+    @Test
     fun onlyTheLatestImageIsLoadedAfterAPause() {
         moveTo(Lifecycle.State.RESUMED)
         listOf("A", "B").forEach { name ->
