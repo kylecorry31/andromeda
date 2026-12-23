@@ -98,6 +98,34 @@ class ReactiveAndromedaFragmentTest {
     }
 
     @Test
+    fun hooksContinueAfterEffectsAreCleanedUpOnPause() {
+        var isActive = false
+        val topic = Topic.lazy({ isActive = true }, { isActive = false })
+        val gate = CompletableDeferred<Unit>()
+        val values = mutableListOf<Int?>(null, null)
+        fragment.cleanupOnPause = true
+        fragment.update = {
+            useTopic(topic) { it.toString() }
+            listOf(true, false).forEachIndexed { i, cancelWhenRerun ->
+                values[i] = useBackgroundMemo(cancelWhenRerun = cancelWhenRerun) {
+                    gate.await()
+                    5
+                }
+            }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { isActive })
+
+        scenario.moveToState(Lifecycle.State.CREATED)
+        assertTrue(waitFor { !isActive })
+        gate.complete(Unit)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+
+        assertTrue(waitFor { isActive })
+        assertTrue("Values: $values", waitFor { values == listOf(5, 5) })
+    }
+
+    @Test
     fun interruptedBackgroundActionIsNotRetried() {
         var runs = 0
         onMain {
@@ -217,6 +245,7 @@ class ReactiveAndromedaFragmentTest {
         var updates = 0
         var update: TestFragment.() -> Unit = {}
         var viewCreated: () -> Unit = {}
+        var cleanupOnPause = false
 
         override fun onCreateView(
             inflater: LayoutInflater,
@@ -227,6 +256,13 @@ class ReactiveAndromedaFragmentTest {
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
             viewCreated()
+        }
+
+        override fun onPause() {
+            super.onPause()
+            if (cleanupOnPause) {
+                cleanupEffects()
+            }
         }
 
         override fun onUpdate() {

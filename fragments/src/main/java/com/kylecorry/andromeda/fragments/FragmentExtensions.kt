@@ -205,7 +205,10 @@ fun ReactiveComponent.useBackgroundEffect(
     block: suspend CoroutineScope.() -> Unit
 ) {
     val owner = useLifecycleOwner(false)
-    useEffectWithCleanup(*values) {
+    // WHY: The cleanup of an effect can run without the effect running again (ex. on pause), which would stop the work for good
+    val cancelPrevious = useRef<() -> Unit> {}
+    useEffect(*values) {
+        cancelPrevious.current()
         val job = owner.inBackground(
             state,
             cancelWhenBelowState,
@@ -213,7 +216,7 @@ fun ReactiveComponent.useBackgroundEffect(
             retryWhenInterrupted = true,
             block = block
         )
-        return@useEffectWithCleanup {
+        cancelPrevious.current = {
             if (cancelWhenRerun) {
                 job.cancel()
             }
