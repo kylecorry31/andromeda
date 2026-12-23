@@ -35,8 +35,8 @@ abstract class DailyJobReceiver(
                     "ScheduledJobReceiver",
                     "${this::class.java.simpleName} executing for $dateToRun"
                 )
-                preferences.putLocalDate(getLastRunKey(context), dateToRun)
                 execute(context)
+                preferences.putLocalDate(getLastRunKey(context), dateToRun)
             } else {
                 Log.d(
                     "ScheduledJobReceiver",

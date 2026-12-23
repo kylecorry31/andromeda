@@ -49,12 +49,12 @@ abstract class DailyWorker(
             try {
                 if (dateToRun != null) {
                     Log.d(javaClass.simpleName, "Executing for $dateToRun")
-                    preferences.putLocalDate(getLastRunKey(context), dateToRun)
                     val foregroundInfo = getForegroundInfo(context)
                     if (foregroundInfo != null) {
                         setForeground(foregroundInfo)
                     }
                     execute(context)
+                    preferences.putLocalDate(getLastRunKey(context), dateToRun)
                 } else {
                     Log.d(
                         javaClass.simpleName,
