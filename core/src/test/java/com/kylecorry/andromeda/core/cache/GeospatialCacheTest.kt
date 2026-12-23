@@ -6,6 +6,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.time.Duration
 import java.time.Instant
 
@@ -158,5 +160,44 @@ class GeospatialCacheTest {
         assertEquals(0, cache.get(Coordinate(1.0, 0.0)))
         assertEquals(2, cache.get(Coordinate(2.0, 0.0)))
         assertEquals(3, cache.get(Coordinate(3.0, 0.0)))
+    }
+
+    @ParameterizedTest
+    @EnumSource(GeospatialCache.RemovalStrategy::class)
+    fun putAllStaysWithinSize(strategy: GeospatialCache.RemovalStrategy) = runBlocking {
+        val cache = GeospatialCache<Int>(
+            Distance.meters(1000f),
+            size = 3,
+            removalStrategy = strategy
+        )
+        val locations = (0 until 10).map { Coordinate(it.toDouble(), 0.0) }
+
+        cache.putAll(locations.associateWith { it.latitude.toInt() })
+
+        val cached = cache.getAll(locations)
+        assertEquals(3, cached.size)
+        if (strategy == GeospatialCache.RemovalStrategy.Furthest) {
+            assertEquals(locations.take(3).toSet(), cached.keys)
+        }
+    }
+
+    @Test
+    fun removesExpiredBeforeValidWhenOutOfSpace() = runBlocking {
+        var time = Instant.ofEpochMilli(0)
+        val cache = GeospatialCache<Int>(
+            Distance.meters(1000f),
+            size = 2,
+            cacheDuration = Duration.ofSeconds(1),
+            timeProvider = { time }
+        )
+        cache.put(Coordinate(0.0, 0.0), 0)
+        time += Duration.ofMillis(600)
+        cache.put(Coordinate(10.0, 0.0), 1)
+        time += Duration.ofMillis(600)
+        cache.put(Coordinate(1.0, 0.0), 2)
+
+        assertNull(cache.get(Coordinate(0.0, 0.0)))
+        assertEquals(1, cache.get(Coordinate(10.0, 0.0)))
+        assertEquals(2, cache.get(Coordinate(1.0, 0.0)))
     }
 }

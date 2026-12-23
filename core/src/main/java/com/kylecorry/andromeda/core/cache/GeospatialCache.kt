@@ -113,11 +113,7 @@ class GeospatialCache<T>(
      */
     suspend fun invalidate(location: Coordinate) {
         mutex.withLock {
-            getKeyLocation(location)?.let {
-                values.remove(it)
-                lastAccessed.remove(it)
-                cachedAt.remove(it)
-            }
+            getKeyLocation(location)?.let { remove(it) }
         }
     }
 
@@ -149,31 +145,25 @@ class GeospatialCache<T>(
     }
 
     private fun cleanup(location: Coordinate) {
-        // Remove expired values
-        val valuesToRemove = values.filter { isExpired(it.key) }.map { it.key }.toMutableList()
+        values.keys.filter { isExpired(it) }.forEach { remove(it) }
 
-        // If the cache is still too big, remove the least recently used or furthest value
-        if (size != null && (values.size - valuesToRemove.size) > size) {
-            val toRemove = when (removalStrategy) {
-                RemovalStrategy.LeastRecentlyUsed -> getLeastRecentlyUsed()
-                RemovalStrategy.Furthest -> getFurthest(location)
-            }
-            toRemove?.let { valuesToRemove.add(it) }
+        val excess = values.size - (size ?: return)
+        if (excess <= 0) {
+            return
         }
 
-        // Remove the values
-        valuesToRemove.forEach {
-            values.remove(it)
-            lastAccessed.remove(it)
+        // If the cache is still too big, remove the least recently used or furthest values
+        val removalOrder = when (removalStrategy) {
+            RemovalStrategy.LeastRecentlyUsed -> values.keys.sortedBy { lastAccessed[it] }
+            RemovalStrategy.Furthest -> values.keys.sortedByDescending { it.distanceTo(location) }
         }
+        removalOrder.take(excess).forEach { remove(it) }
     }
 
-    private fun getLeastRecentlyUsed(): Coordinate? {
-        return lastAccessed.minByOrNull { it.value }?.key
-    }
-
-    private fun getFurthest(location: Coordinate): Coordinate? {
-        return values.keys.maxByOrNull { it.distanceTo(location) }
+    private fun remove(key: Coordinate) {
+        values.remove(key)
+        lastAccessed.remove(key)
+        cachedAt.remove(key)
     }
 
     private fun isExpired(key: Coordinate): Boolean {
