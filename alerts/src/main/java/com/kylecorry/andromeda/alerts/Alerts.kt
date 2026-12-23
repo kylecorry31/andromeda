@@ -15,6 +15,7 @@ import androidx.annotation.IdRes
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.setMargins
 import androidx.fragment.app.Fragment
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.snackbar.Snackbar
 import com.kylecorry.andromeda.core.system.Resources
@@ -113,7 +114,7 @@ object Alerts {
         scrollable: Boolean = false,
         onClose: ((cancelled: Boolean) -> Unit)? = null
     ): AlertDialog.Builder {
-        val builder = AlertDialog.Builder(context)
+        val builder = MaterialAlertDialogBuilder(context)
         builder.apply {
             setTitle(title)
             setCancelable(cancelable)
