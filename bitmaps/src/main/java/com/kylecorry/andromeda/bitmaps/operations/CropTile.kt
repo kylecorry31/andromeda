@@ -19,7 +19,7 @@ class CropTile(
         val pixelsPerDegreeX = bitmap.width / imageBounds.widthDegrees()
         val pixelsPerDegreeY = bitmap.height / imageBounds.heightDegrees()
 
-        val cropX = Trigonometry.normalizeAngle(tileBounds.west - imageBounds.west) * pixelsPerDegreeX
+        val cropX = getOffsetDegreesX() * pixelsPerDegreeX
         val cropY = (imageBounds.north - tileBounds.north) * pixelsPerDegreeY
         val cropWidth = tileBounds.widthDegrees() * pixelsPerDegreeX
         val cropHeight = tileBounds.heightDegrees() * pixelsPerDegreeY
@@ -44,5 +44,16 @@ class CropTile(
                 tileSize.height.toFloat()
             )
         )
+    }
+
+    /**
+     * Get the degrees from the west edge of the image to the west edge of the tile, negative if the tile starts before the image
+     */
+    private fun getOffsetDegreesX(): Double {
+        val eastward = Trigonometry.normalizeAngle(tileBounds.west - imageBounds.west)
+        val westward = eastward - 360
+        val isStartInImage = eastward < imageBounds.widthDegrees()
+        val isEndInImage = westward + tileBounds.widthDegrees() > 0
+        return if (!isStartInImage && isEndInImage) westward else eastward
     }
 }
