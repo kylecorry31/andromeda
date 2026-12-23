@@ -188,6 +188,25 @@ class ReactiveAndromedaFragmentTest {
         assertEquals(1, runs)
     }
 
+    @Test
+    fun observeUsesTheCurrentView() {
+        val topic = Topic()
+        var events = 0
+        fragment.viewCreated = { fragment.observe(topic) { events++ } }
+        repeat(3) {
+            onActivity {
+                it.supportFragmentManager.beginTransaction().detach(fragment).commitNow()
+                it.supportFragmentManager.beginTransaction().attach(fragment).commitNow()
+            }
+        }
+        Thread.sleep(200)
+
+        topic.publish()
+        Thread.sleep(200)
+
+        assertEquals(1, events)
+    }
+
     private fun onMain(action: () -> Unit) = onActivity { action() }
 
     private fun onActivity(action: (TestActivity) -> Unit) {
@@ -197,12 +216,18 @@ class ReactiveAndromedaFragmentTest {
     class TestFragment : ReactiveAndromedaFragment() {
         var updates = 0
         var update: TestFragment.() -> Unit = {}
+        var viewCreated: () -> Unit = {}
 
         override fun onCreateView(
             inflater: LayoutInflater,
             container: ViewGroup?,
             savedInstanceState: Bundle?
         ) = View(requireContext())
+
+        override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+            super.onViewCreated(view, savedInstanceState)
+            viewCreated()
+        }
 
         override fun onUpdate() {
             super.onUpdate()

@@ -36,7 +36,9 @@ fun <T> Fragment.observeFlow(
     observeOn: CoroutineContext = Dispatchers.Main,
     listener: suspend (T) -> Unit
 ) {
-    repeatInBackground(state) {
+    // WHY: The fragment outlives its view, which would leave the previous view's listener running
+    val owner = viewLifecycleOwnerLiveData.value ?: this
+    owner.repeatInBackground(state) {
         withContext(collectOn) {
             flow.collect {
                 withContext(observeOn) {
