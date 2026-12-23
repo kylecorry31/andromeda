@@ -30,6 +30,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
@@ -113,6 +114,7 @@ class Camera(
     private var _hasValidReading = false
 
     private var preview: Preview? = null
+    private var boundUseCases = emptyList<UseCase>()
 
     override val hasValidReading: Boolean
         get() = _hasValidReading
@@ -201,16 +203,19 @@ class Camera(
 
             preview?.setSurfaceProvider(previewView?.surfaceProvider)
 
+            unbindUseCases()
+            val useCases = listOfNotNull(
+                if (previewView != null) preview else null,
+                if (analyze) imageAnalysis else null,
+                imageCapture
+            )
             try {
                 camera = cameraProvider?.bindToLifecycle(
                     lifecycleOwner,
                     cameraSelector ?: CameraSelector.DEFAULT_BACK_CAMERA,
-                    *listOfNotNull(
-                        if (previewView != null) preview else null,
-                        if (analyze) imageAnalysis else null,
-                        imageCapture
-                    ).toTypedArray()
+                    *useCases.toTypedArray()
                 )
+                boundUseCases = useCases
             } catch (e: Exception) {
                 // The device may not have the camera, or the lifecycle may already be destroyed
                 Log.e("Camera", "Unable to bind camera", e)
@@ -264,10 +269,16 @@ class Camera(
     }
 
     override fun stopImpl() {
-        cameraProvider?.unbindAll()
+        unbindUseCases()
         cameraProvider = null
         cameraProviderFuture?.cancel(true)
         cameraProviderFuture = null
+    }
+
+    private fun unbindUseCases() {
+        cameraProvider?.unbind(*boundUseCases.toTypedArray())
+        boundUseCases = emptyList()
+        camera = null
         cachedFOV = null
     }
 
