@@ -127,16 +127,25 @@ class Camera(
             return
         }
 
-        cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-        cameraProviderFuture?.addListener({
+        val future = ProcessCameraProvider.getInstance(context)
+        cameraProviderFuture = future
+        future.addListener({
+            // The camera was stopped or restarted
+            if (cameraProviderFuture !== future) {
+                return@addListener
+            }
+
             try {
-                cameraProvider = cameraProviderFuture?.get()
+                cameraProvider = future.get()
             } catch (e: CancellationException) {
                 Log.i("Camera", "Unable to open camera because task was cancelled")
+                return@addListener
             } catch (e: InterruptedException) {
                 Log.i("Camera", "Unable to open camera because task was interrupted")
+                return@addListener
             } catch (e: ExecutionException) {
                 Log.e("Camera", "Unable to open camera", e)
+                return@addListener
             }
             val resolutionSelector = getResolutionSelector()
             preview = Preview.Builder()
