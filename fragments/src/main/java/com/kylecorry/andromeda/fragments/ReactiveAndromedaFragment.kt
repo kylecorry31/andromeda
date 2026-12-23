@@ -5,7 +5,6 @@ import android.content.Context
 import android.os.Bundle
 import android.view.View
 import androidx.annotation.IdRes
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.kylecorry.andromeda.core.time.Throttle
@@ -25,7 +24,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 open class ReactiveAndromedaFragment : AndromedaFragment(), ReactiveComponent {
 
     protected var hasUpdates: Boolean = true
-    private var updateTimerObserver: LifecycleEventObserver? = null
+    private var updateTimer: LifecycleTimer? = null
 
     private var throttle: Throttle? = null
 
@@ -66,11 +65,9 @@ open class ReactiveAndromedaFragment : AndromedaFragment(), ReactiveComponent {
 
     protected fun scheduleUpdates(interval: Long) {
         synchronized(this) {
-            if (updateTimerObserver != null) {
-                lifecycle.removeObserver(updateTimerObserver!!)
-            }
-            updateTimerObserver = interval(interval) {
-                onUpdateWrapper()
+            updateTimer?.cancel()
+            updateTimer = LifecycleTimer(viewLifecycleOwner.lifecycle, ::onUpdateWrapper) {
+                it.interval(interval)
             }
         }
     }
@@ -89,9 +86,8 @@ open class ReactiveAndromedaFragment : AndromedaFragment(), ReactiveComponent {
 
     protected fun cancelUpdates() {
         synchronized(this) {
-            if (updateTimerObserver != null) {
-                lifecycle.removeObserver(updateTimerObserver!!)
-            }
+            updateTimer?.cancel()
+            updateTimer = null
         }
     }
 

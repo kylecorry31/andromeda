@@ -5,7 +5,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.kylecorry.luna.time.CoroutineTimer
-import com.kylecorry.luna.hooks.Hooks
 import java.time.Duration
 
 fun Fragment.interval(
@@ -13,16 +12,7 @@ fun Fragment.interval(
     delay: Long = 0L,
     action: suspend () -> Unit
 ): LifecycleEventObserver {
-    val timer = CoroutineTimer(action = action)
-    val observer = LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_RESUME) {
-            timer.interval(interval, delay)
-        } else if (event == Lifecycle.Event.ON_PAUSE) {
-            timer.stop()
-        }
-    }
-    viewLifecycleOwner.lifecycle.addObserver(observer)
-    return observer
+    return LifecycleTimer(viewLifecycleOwner.lifecycle, action) { it.interval(interval, delay) }
 }
 
 fun Fragment.interval(
@@ -37,16 +27,7 @@ fun Fragment.once(
     delay: Long = 0L,
     action: suspend () -> Unit
 ): LifecycleEventObserver {
-    val timer = CoroutineTimer(action = action)
-    val observer = LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_RESUME) {
-            timer.once(delay)
-        } else if (event == Lifecycle.Event.ON_PAUSE) {
-            timer.stop()
-        }
-    }
-    viewLifecycleOwner.lifecycle.addObserver(observer)
-    return observer
+    return LifecycleTimer(viewLifecycleOwner.lifecycle, action) { it.once(delay) }
 }
 
 fun Fragment.once(
@@ -54,4 +35,33 @@ fun Fragment.once(
     action: suspend () -> Unit
 ): LifecycleEventObserver {
     return once(delay.toMillis(), action)
+}
+
+/**
+ * A timer which runs while the lifecycle is resumed, until it is cancelled
+ */
+internal class LifecycleTimer(
+    private val lifecycle: Lifecycle,
+    action: suspend () -> Unit,
+    private val start: (timer: CoroutineTimer) -> Unit
+) : LifecycleEventObserver {
+
+    private val timer = CoroutineTimer(action = action)
+
+    init {
+        lifecycle.addObserver(this)
+    }
+
+    override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+        if (event == Lifecycle.Event.ON_RESUME) {
+            start(timer)
+        } else if (event == Lifecycle.Event.ON_PAUSE) {
+            timer.stop()
+        }
+    }
+
+    fun cancel() {
+        lifecycle.removeObserver(this)
+        timer.stop()
+    }
 }
