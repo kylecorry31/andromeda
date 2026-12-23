@@ -54,7 +54,7 @@ class ExternalFileSystem(private val context: Context) {
     suspend fun outputStream(uri: Uri): OutputStream? {
         return withContext(Dispatchers.IO) {
             try {
-                context.contentResolver.openOutputStream(uri)
+                context.contentResolver.openOutputStream(uri, "wt")
             } catch (e: Exception) {
                 null
             }
