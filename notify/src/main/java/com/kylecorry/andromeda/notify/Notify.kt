@@ -136,12 +136,12 @@ object Notify {
      * Determines if a channel is blocked
      */
     fun isChannelBlocked(context: Context, channelId: String): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return false
-        }
-
         if (areNotificationsBlocked(context)) {
             return true
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return false
         }
 
         val manager = getNotificationManagerCompat(context)
