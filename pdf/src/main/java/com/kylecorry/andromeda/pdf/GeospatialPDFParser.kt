@@ -22,12 +22,12 @@ class GeospatialPDFParser {
 
         // The largest viewport is the main map, others may be insets
         return getViewports(page, objects)
-            .sortedByDescending { getBoundingBoxArea(it) }
+            .sortedByDescending { getBoundingBoxArea(it, objects) }
             .firstNotNullOfOrNull { viewport ->
                 val measure = viewport.getProperties("/Measure", objects)
                     ?.takeIf { isGeoMeasure(it) }
                 measure?.let {
-                    getMetadata(mediabox, viewport, it, it.getProperties("/GCS", objects))
+                    getMetadata(mediabox, viewport, it, objects)
                 }
             }
     }
@@ -41,7 +41,7 @@ class GeospatialPDFParser {
         var node: PDFValue.PDFDictionary? = page
         while (node != null && visited.add(node)) {
             if (node.contains("/MediaBox")) {
-                return node.getDoubleArray("/MediaBox")
+                return node.getDoubleArray("/MediaBox", objects)
             }
             node = node.getProperties("/Parent", objects)
         }
@@ -52,21 +52,21 @@ class GeospatialPDFParser {
         mediabox: List<Double>,
         viewport: PDFValue.PDFDictionary,
         measure: PDFValue.PDFDictionary,
-        gcs: PDFValue.PDFDictionary?
+        objects: List<PDFValue.PDFObject>
     ): GeospatialPDFMetadata? {
 
-        val bbox = viewport.getDoubleArray("/bbox")
-        var lpts = measure.getDoubleArray("/lpts")
-        val gpts = measure.getDoubleArray("/gpts")
+        val bbox = viewport.getDoubleArray("/bbox", objects)
+        var lpts = measure.getDoubleArray("/lpts", objects)
+        val gpts = measure.getDoubleArray("/gpts", objects)
 
-        if (mediabox.size < 4 || bbox.size < 4) {
+        if (mediabox.size < 4 || bbox.size < 4 || gpts.size < 2) {
             return null
         }
 
         if (lpts.size < gpts.size) {
             lpts = listOf(0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0)
         }
-        val gcsValue = gcs?.getAs<PDFValue.PDFString>("/wkt")?.value ?: ""
+        val gcsValue = measure.getProperties("/GCS", objects)?.getAs<PDFValue.PDFString>("/wkt")?.value ?: ""
 
         val pageHeight = mediabox[3]
 
@@ -155,13 +155,21 @@ class GeospatialPDFParser {
         return measure.hasValue("/subtype", PDFValue.PDFName("/GEO"))
     }
 
-    private fun PDFValue.PDFDictionary.getDoubleArray(property: String): List<Double> {
-        return getAs<PDFValue.PDFArray>(property)?.values?.mapNotNull { (it as? PDFValue.PDFNumber)?.value?.toDouble() }
-            ?: emptyList()
+    private fun PDFValue.PDFDictionary.getDoubleArray(
+        property: String,
+        objects: List<PDFValue.PDFObject>
+    ): List<Double> {
+        val array = get(property)?.resolve(objects) as? PDFValue.PDFArray
+        return array?.values?.mapNotNull {
+            (it.resolve(objects) as? PDFValue.PDFNumber)?.value?.toDouble()
+        } ?: emptyList()
     }
 
-    private fun getBoundingBoxArea(viewport: PDFValue.PDFDictionary): Float {
-        val bbox = viewport.getDoubleArray("/bbox")
+    private fun getBoundingBoxArea(
+        viewport: PDFValue.PDFDictionary,
+        objects: List<PDFValue.PDFObject>
+    ): Float {
+        val bbox = viewport.getDoubleArray("/bbox", objects)
         if (bbox.size < 4) {
             return 0f
         }

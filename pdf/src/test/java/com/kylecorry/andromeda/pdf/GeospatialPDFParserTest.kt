@@ -87,6 +87,9 @@ $gcsObject
             "<</Type /Measure /Subtype /GEO /GPTS [10 20 10 21 11 21 11 20] /LPTS [0 0 1 0 1 1 0 1]>>"
         private const val MAP = "<</Type /Viewport /BBox [100 100 500 700] /Measure $MEASURE>>"
         private const val INSET = "<</Type /Viewport /BBox [0 0 50 50] /Measure $MEASURE>>"
+        private const val INDIRECT_INSET = "<</Type /Viewport /BBox 5 0 R /Measure $MEASURE>>"
+        private const val EMPTY_MAP =
+            "<</Type /Viewport /BBox [0 0 612 800] /Measure <</Type /Measure /Subtype /GEO>>>>"
         private const val LEGEND = "<</Type /Viewport /Name (Legend [1) /BBox [0 0 600 90]>>"
         private const val ESCAPED_LEGEND = "<</Type /Viewport /Name (Legend \\([1) /BBox [0 0 600 90]>>"
         private const val DRAWING =
@@ -133,6 +136,11 @@ $gcsObject
                 page("[$MAP]", "/Parent 5 0 R") + "\n" +
                         obj(5, "<</Type /Pages /Kids [1 0 R] /Parent 6 0 R>>") + "\n" +
                         obj(6, "<</Type /Pages /Kids [5 0 R] $MEDIA_BOX>>"),
+                // Indirect arrays
+                page("[$INDIRECT_INSET $MAP]") + "\n" + obj(5, "[0 0 50 50]"),
+                page("[$MAP]", "/MediaBox 5 0 R") + "\n" + obj(5, "[0 0 612 6 0 R]") + "\n" + obj(6, "800"),
+                // The largest viewport doesn't have any points
+                page("[$EMPTY_MAP $MAP]"),
                 // Object streams
                 objectStream(" "),
                 objectStream("\n"),
