@@ -326,7 +326,7 @@ fun <T> ReactiveComponent.useFlow(
     state: BackgroundMinimumState = BackgroundMinimumState.Created,
     collectOn: CoroutineContext = Dispatchers.Default,
     observeOn: CoroutineContext = Dispatchers.Main,
-    cancelWhenRerun: Boolean = false
+    cancelWhenRerun: Boolean = true
 ): T? {
     val (value, setValue) = useState<T?>(null)
     useBackgroundEffect(
@@ -353,7 +353,7 @@ fun <T : ITopic, V> ReactiveComponent.useTopic(
     emitOnStart: Boolean = true,
     collectOn: CoroutineContext = Dispatchers.Default,
     observeOn: CoroutineContext = Dispatchers.Main,
-    cancelWhenRerun: Boolean = false,
+    cancelWhenRerun: Boolean = true,
     vararg values: Any?,
     mapper: (T) -> V?
 ): V? {
@@ -377,7 +377,7 @@ fun <T : ITopic, V> ReactiveComponent.useTopic(
     emitOnStart: Boolean = true,
     collectOn: CoroutineContext = Dispatchers.Default,
     observeOn: CoroutineContext = Dispatchers.Main,
-    cancelWhenRerun: Boolean = false,
+    cancelWhenRerun: Boolean = true,
     vararg values: Any?,
     mapper: (T) -> V
 ): V {

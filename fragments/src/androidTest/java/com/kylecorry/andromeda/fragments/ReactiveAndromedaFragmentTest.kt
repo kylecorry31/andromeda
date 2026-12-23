@@ -6,14 +6,18 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import com.kylecorry.luna.topics.Topic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.Collections
 
 class ReactiveAndromedaFragmentTest {
 
@@ -125,6 +129,44 @@ class ReactiveAndromedaFragmentTest {
         Thread.sleep(200)
 
         assertEquals(false, didRun)
+    }
+
+    @Test
+    fun useTopicStopsUsingThePreviousTopic() {
+        val active = mutableSetOf<Int>()
+        val topics = (0..1).map { Topic.lazy({ active.add(it) }, { active.remove(it) }) }
+        var current = 0
+        fragment.update = { useTopic(topics[current]) { it.toString() } }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { active == setOf(0) })
+
+        current = 1
+
+        assertTrue("Active: $active", waitFor { active == setOf(1) })
+    }
+
+    @Test
+    fun useFlowStopsUsingThePreviousFlow() {
+        val active = Collections.synchronizedSet(mutableSetOf<Int>())
+        val flows = (0..1).map {
+            flow {
+                active.add(it)
+                try {
+                    emit(it)
+                    awaitCancellation()
+                } finally {
+                    active.remove(it)
+                }
+            }
+        }
+        var current = 0
+        fragment.update = { useFlow(flows[current], current) }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { active == setOf(0) })
+
+        current = 1
+
+        assertTrue("Active: $active", waitFor { active == setOf(1) })
     }
 
     @Test
