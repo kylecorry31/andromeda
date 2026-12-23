@@ -1,10 +1,12 @@
 package com.kylecorry.andromeda.wkt
 
+import com.kylecorry.andromeda.core.math.DecimalFormatter
 import java.io.InputStream
 
 object CRSWellKnownTextConvert {
 
     private val sectionNameTerminals = charArrayOf('[', ']', ',')
+    private val numberRegex = Regex("[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?")
 
     fun toWKT(data: String): WKTValue? {
         if (data.isEmpty()) {
@@ -15,11 +17,7 @@ object CRSWellKnownTextConvert {
             return readNextString(data).first
         }
 
-        if (isNumber(data[0])) {
-            return readNextNumber(data).first
-        }
-
-        return readNextSection(data).first
+        return (readNextNumber(data) ?: readNextSection(data)).first
     }
 
     fun toWKT(stream: InputStream): WKTValue? {
@@ -40,14 +38,14 @@ object CRSWellKnownTextConvert {
         var text = data.substring(name.length + 1)
 
         while (text.isNotEmpty()) {
+            val number = readNextNumber(text)
             if (text[0] == '"') {
                 val value = readNextString(text)
                 wkt.add(value.first)
                 text = value.second
-            } else if (isNumber(text[0])) {
-                val value = readNextNumber(text)
-                wkt.add(value.first)
-                text = value.second
+            } else if (number != null) {
+                wkt.add(number.first)
+                text = number.second
             } else if (text[0].isLetter()) {
                 val value = readNextSection(text)
                 wkt.add(value.first)
@@ -84,16 +82,9 @@ object CRSWellKnownTextConvert {
         return WKTString("") to text.substring(1)
     }
 
-    private fun readNextNumber(text: String): Pair<WKTValue, String> {
-        var idx = 0
-        while (idx <= text.lastIndex && isNumber(text[idx])) {
-            idx++
-        }
-        return WKTNumber(text.substring(0, idx).toDouble()) to text.substring(idx)
-    }
-
-    private fun isNumber(char: Char): Boolean {
-        return char.isDigit() || char == '.' || char == '-'
+    private fun readNextNumber(text: String): Pair<WKTValue, String>? {
+        val number = numberRegex.matchAt(text, 0)?.value ?: return null
+        return WKTNumber(number.toDouble()) to text.substring(number.length)
     }
 
     private fun fromWKTString(wkt: WKTString): String {
@@ -101,7 +92,7 @@ object CRSWellKnownTextConvert {
     }
 
     private fun fromWKTNumber(wkt: WKTNumber): String {
-        return wkt.value.toString()
+        return DecimalFormatter.toPlainString(wkt.value)
     }
 
     private fun fromWKTSection(wkt: WKTSection): String {

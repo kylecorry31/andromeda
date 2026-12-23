@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.function.ThrowingSupplier
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import java.time.Duration
 import java.util.stream.Stream
@@ -103,6 +104,35 @@ internal class CRSWellKnownTextConvertTest {
         assertEquals(expected, actual)
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "1.0E7, 10000000.0",
+        "1e-5, 0.00001",
+        "-1.5e+3, -1500.0",
+        "+2, 2.0",
+        ".5, 0.5",
+        "6378137., 6378137.0",
+    )
+    fun toWKTNumberFormats(text: String, expected: Double) {
+        assertEquals(WKTNumber(expected), CRSWellKnownTextConvert.toWKT(text))
+        assertEquals(
+            section("A", WKTNumber(expected), WKTString("B")),
+            CRSWellKnownTextConvert.toWKT("A[$text,\"B\"]")
+        )
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "10000000.0, 10000000",
+        "0.00001, 0.000010",
+        "-12345678.5, -12345678.5",
+    )
+    fun fromWKTNumberIsNotInScientificNotation(value: Double, expected: String) {
+        val text = CRSWellKnownTextConvert.fromWKT(WKTNumber(value))
+        assertEquals(expected, text)
+        assertEquals(WKTNumber(value), CRSWellKnownTextConvert.toWKT(text))
+    }
+
     companion object {
         private fun section(name: String, vararg values: WKTValue) =
             WKTSection(name, values.toList())
@@ -113,6 +143,8 @@ internal class CRSWellKnownTextConvertTest {
                 Arguments.of("A[B[],C", section("A", section("B"), section("C"))),
                 Arguments.of("PROJCS[\"x\"", section("PROJCS", WKTString("x"))),
                 Arguments.of("A[B", section("A", section("B"))),
+                Arguments.of("A[1-2,-,.,+]", section("A", WKTNumber(1.0), WKTNumber(-2.0))),
+                Arguments.of("-", section("-")),
                 Arguments.of("A", section("A")),
                 Arguments.of("A]", section("A")),
             )
