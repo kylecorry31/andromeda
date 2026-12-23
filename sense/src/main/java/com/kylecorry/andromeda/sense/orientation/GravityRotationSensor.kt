@@ -85,7 +85,7 @@ class GravityRotationSensor(
     override val rawOrientation: FloatArray
         get() {
             return synchronized(lock) {
-                _quaternion
+                _quaternion.clone()
             }
         }
 

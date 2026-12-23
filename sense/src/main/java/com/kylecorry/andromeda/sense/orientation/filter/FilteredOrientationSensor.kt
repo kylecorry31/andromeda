@@ -11,12 +11,15 @@ class FilteredOrientationSensor(
 ) : AbstractSensor(), IOrientationSensor {
 
     private val reading = Quaternion.zero.toFloatArray()
+    private val lock = Any()
     private var hasReading = false
     private var isFilterInitialized = false
 
     override fun startImpl() {
         if (!maintainStateOnRestart) {
-            Quaternion.zero.toFloatArray().copyInto(reading)
+            synchronized(lock) {
+                Quaternion.zero.toFloatArray().copyInto(reading)
+            }
         }
         hasReading = false
         resetSessionMetadata()
@@ -37,16 +40,18 @@ class FilteredOrientationSensor(
         get() = Quaternion.from(rawOrientation)
 
     override val rawOrientation: FloatArray
-        get() = reading
+        get() = synchronized(lock) { reading.clone() }
 
     private fun onSensorUpdate(): Boolean {
         setEventTimeFrom(sensor)
 
         if (!isFilterInitialized || (!hasReading && !maintainStateOnRestart)) {
-            sensor.rawOrientation.copyInto(reading)
+            synchronized(lock) {
+                sensor.rawOrientation.copyInto(reading)
+                filter.reset(reading)
+            }
             hasReading = true
             isFilterInitialized = true
-            filter.reset(reading)
             notifyListeners()
             return true
         }
@@ -54,7 +59,9 @@ class FilteredOrientationSensor(
         hasReading = true
 
         val newReading = sensor.rawOrientation.copyOf()
-        filter.filter(newReading, reading)
+        synchronized(lock) {
+            filter.filter(newReading, reading)
+        }
 
         notifyListeners()
         return true
