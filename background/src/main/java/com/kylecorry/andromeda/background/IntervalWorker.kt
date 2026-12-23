@@ -18,11 +18,6 @@ abstract class IntervalWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val foregroundInfo = getForegroundInfo(applicationContext)
-        if (foregroundInfo != null) {
-            setForeground(foregroundInfo)
-        }
-
         val wakelock = if (wakelockDuration != null) {
             val wakelockTag = "$uniqueId::interval::wakelock"
             tryOrDefault(null) {
@@ -37,9 +32,14 @@ abstract class IntervalWorker(
 
             Log.d(javaClass.simpleName, "Started")
             try {
+                val foregroundInfo = getForegroundInfo(applicationContext)
+                if (foregroundInfo != null) {
+                    setForeground(foregroundInfo)
+                }
                 execute(applicationContext)
             } finally {
-                if (isEnabled(applicationContext)) {
+                // WHY: A cancelled worker should not start again, and the system restarts the workers it interrupts
+                if (!isStopped && isEnabled(applicationContext)) {
                     setAlarm(applicationContext, getFrequency(applicationContext))
                 }
             }

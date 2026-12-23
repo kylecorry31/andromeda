@@ -7,6 +7,7 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
 import com.kylecorry.andromeda.preferences.SharedPreferences
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -19,12 +20,15 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class WorkerTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val preferences = SharedPreferences(context)
     private val scheduler = MockScheduler()
+    private var started = CountDownLatch(1)
 
     @Before
     @After
@@ -52,12 +56,56 @@ class WorkerTest {
         assertEquals(1, scheduler.scheduled)
     }
 
+    @Test
+    fun cancelledWorkersAreNotScheduled() {
+        val execute: suspend () -> Unit = {
+            started.countDown()
+            awaitCancellation()
+        }
+        for (worker in listOf(daily(execute), interval(execute = execute))) {
+            started = CountDownLatch(1)
+            val result = worker.startWork()
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            // This is the order that the WorkManager stops a worker
+            worker.stop(0)
+            result.cancel(false)
+            Thread.sleep(200)
+        }
+
+        assertNull(preferences.getLocalDate(LAST_RUN))
+        assertEquals(0, scheduler.scheduled)
+    }
+
+    @Test
+    fun intervalWorkerIsScheduledWhenForegroundFails() {
+        val worker = interval(isForegroundAllowed = false) {}
+
+        assertThrows(IllegalStateException::class.java) { runBlocking { worker.doWork() } }
+
+        assertEquals(1, scheduler.scheduled)
+    }
+
     private fun daily(execute: suspend () -> Unit) = build<DailyWorker> { context, params ->
         object : DailyWorker(context, params, Duration.ofHours(13)) {
             override val uniqueId = 1
             override fun getScheduledTime(context: Context): LocalTime = LocalTime.NOON
             override fun getLastRunKey(context: Context) = LAST_RUN
             override fun getScheduler(context: Context) = scheduler
+            override suspend fun execute(context: Context) = execute()
+        }
+    }
+
+    private fun interval(
+        isForegroundAllowed: Boolean = true,
+        execute: suspend () -> Unit
+    ) = build<IntervalWorker> { context, params ->
+        object : IntervalWorker(context, params) {
+            override val uniqueId = 2
+            override fun getFrequency(context: Context): Duration = Duration.ofHours(1)
+            override fun getScheduler(context: Context) = scheduler
+            override fun getForegroundInfo(context: Context) =
+                if (isForegroundAllowed) null else throw IllegalStateException()
+
             override suspend fun execute(context: Context) = execute()
         }
     }

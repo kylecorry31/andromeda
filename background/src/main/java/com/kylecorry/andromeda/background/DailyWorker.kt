@@ -62,7 +62,10 @@ abstract class DailyWorker(
                     )
                 }
             } finally {
-                setAlarm(context, schedule.getNextRun(now, dateToRun))
+                // WHY: A cancelled worker should not start again, and the system restarts the workers it interrupts
+                if (!isStopped) {
+                    setAlarm(context, schedule.getNextRun(now, dateToRun))
+                }
             }
         } finally {
             wakelock?.release()
