@@ -7,6 +7,7 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.util.AttributeSet
 import androidx.appcompat.widget.AppCompatImageView
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -14,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.kylecorry.luna.concurrency.CoroutineQueueRunner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -21,6 +23,7 @@ class AsyncImageView(context: Context, attrs: AttributeSet?) : AppCompatImageVie
     LifecycleEventObserver {
 
     private var imageLoader = CoroutineQueueRunner()
+    private var loadJob: Job? = null
     private var lastBitmap: Bitmap? = null
 
     var clearOnPause = false
@@ -32,7 +35,8 @@ class AsyncImageView(context: Context, attrs: AttributeSet?) : AppCompatImageVie
         lifecycleOwner.lifecycle.removeObserver(this)
         lifecycleOwner.lifecycle.addObserver(this)
 
-        lifecycleOwner.lifecycleScope.launch {
+        cancelLoad()
+        loadJob = lifecycleOwner.lifecycleScope.launch {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 imageLoader.replace {
                     withContext(Dispatchers.Main) {
@@ -44,7 +48,8 @@ class AsyncImageView(context: Context, attrs: AttributeSet?) : AppCompatImageVie
                     }
                     withContext(Dispatchers.Main) {
                         if (lastBitmap?.isRecycled == false) {
-                            super.setImageBitmap(lastBitmap)
+                            // WHY: super.setImageBitmap calls setImageDrawable, which would cancel this load
+                            super.setImageDrawable(lastBitmap?.toDrawable(resources))
                         }
                     }
                 }
@@ -54,42 +59,48 @@ class AsyncImageView(context: Context, attrs: AttributeSet?) : AppCompatImageVie
 
     fun recycleLastBitmap(clearView: Boolean = true) {
         if (clearView) {
-            setImageDrawable(null)
+            imageLoader.cancel()
+            // WHY: The image should still load the next time the lifecycle is resumed
+            super.setImageDrawable(null)
         }
         lastBitmap?.recycle()
         lastBitmap = null
     }
 
     override fun setImageBitmap(bm: Bitmap?) {
-        imageLoader.cancel()
+        cancelLoad()
         super.setImageBitmap(bm)
     }
 
     override fun setImageDrawable(drawable: Drawable?) {
-        imageLoader.cancel()
+        cancelLoad()
         super.setImageDrawable(drawable)
     }
 
     override fun setImageResource(resId: Int) {
-        imageLoader.cancel()
+        cancelLoad()
         super.setImageResource(resId)
     }
 
     override fun setImageURI(uri: Uri?) {
-        imageLoader.cancel()
+        cancelLoad()
         super.setImageURI(uri)
     }
 
     override fun setImageIcon(icon: Icon?) {
-        imageLoader.cancel()
+        cancelLoad()
         super.setImageIcon(icon)
     }
 
     override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
         if (event == Lifecycle.Event.ON_DESTROY || (clearOnPause && event == Lifecycle.Event.ON_PAUSE)) {
-            imageLoader.cancel()
             recycleLastBitmap(true)
         }
+    }
+
+    private fun cancelLoad() {
+        loadJob?.cancel()
+        imageLoader.cancel()
     }
 
 }
