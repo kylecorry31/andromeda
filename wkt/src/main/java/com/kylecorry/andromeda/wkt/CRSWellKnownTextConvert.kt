@@ -4,6 +4,8 @@ import java.io.InputStream
 
 object CRSWellKnownTextConvert {
 
+    private val sectionNameTerminals = charArrayOf('[', ']', ',')
+
     fun toWKT(data: String): WKTValue? {
         if (data.isEmpty()) {
             return null
@@ -26,33 +28,16 @@ object CRSWellKnownTextConvert {
     }
 
     private fun readNextSection(data: String): Pair<WKTValue, String> {
-        val startIdx = data.indexOf("[")
-        val endIdx1 = data.indexOf("]")
-        val endIdx2 = data.indexOf(",")
+        val name = data.takeWhile { it !in sectionNameTerminals }
 
-        if (startIdx == -1 && endIdx1 == -1) {
-            return WKTSection("", emptyList()) to data
+        // Values without brackets (ex. enums) leave the terminal for the parent section
+        if (data.getOrNull(name.length) != '[') {
+            return WKTSection(name, emptyList()) to data.substring(name.length)
         }
-
-        if ((startIdx == -1 && endIdx1 != -1) || endIdx1 < startIdx) {
-            return WKTSection(
-                data.substring(0, endIdx1),
-                emptyList()
-            ) to data.substring(endIdx1 + 1)
-        }
-
-        if (endIdx2 < startIdx && endIdx2 != -1) {
-            return WKTSection(
-                data.substring(0, endIdx2),
-                emptyList()
-            ) to data.substring(endIdx2 + 1)
-        }
-
-        val name = data.substring(0, startIdx)
 
         val wkt = mutableListOf<WKTValue>()
 
-        var text = data.substring(startIdx + 1)
+        var text = data.substring(name.length + 1)
 
         while (text.isNotEmpty()) {
             if (text[0] == '"') {
