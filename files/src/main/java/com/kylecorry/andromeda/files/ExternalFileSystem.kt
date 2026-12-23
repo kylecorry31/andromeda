@@ -8,6 +8,7 @@ import com.kylecorry.andromeda.core.tryOrLog
 import com.kylecorry.luna.streams.write
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.lang.Exception
@@ -16,14 +17,12 @@ class ExternalFileSystem(private val context: Context) {
 
     suspend fun read(uri: Uri): String? {
         return withContext(Dispatchers.IO) {
-            val inputStream = stream(uri)
-
             try {
-                inputStream?.bufferedReader()?.readText()
-            } catch (e: Exception) {
+                stream(uri)?.bufferedReader()?.use { it.readText() }
+            } catch (e: IOException) {
                 null
-            } finally {
-                inputStream?.close()
+            } catch (e: SecurityException) {
+                null
             }
         }
     }

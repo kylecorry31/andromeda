@@ -4,8 +4,10 @@ import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ExternalFileSystemTest {
 
@@ -20,5 +22,12 @@ class ExternalFileSystemTest {
         assertTrue(files.write(uri, "Short"))
 
         assertEquals("Short", files.read(uri))
+    }
+
+    @Test
+    fun readingAMissingFileReturnsNull() = runBlocking {
+        val uri = Uri.fromFile(File(context.cacheDir, "missing.txt"))
+
+        assertNull(files.read(uri))
     }
 }
