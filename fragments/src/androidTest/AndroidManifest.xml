@@ -6,6 +6,10 @@
             android:name="com.kylecorry.andromeda.fragments.TestActivity"
             android:exported="false"
             android:theme="@style/Theme.Material3.DayNight" />
+        <activity
+            android:name="com.kylecorry.andromeda.fragments.ResultActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Material3.DayNight" />
     </application>
 
 </manifest>

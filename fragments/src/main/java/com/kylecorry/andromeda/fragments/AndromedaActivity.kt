@@ -31,8 +31,10 @@ open class AndromedaActivity : AppCompatActivity(), IPermissionRequester, Intent
     protected val lifecycleHookTrigger = LifecycleHookTrigger()
     private val resultLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            resultAction?.invoke(it.resultCode == RESULT_OK, it.data)
+            // The action may start another request, so it needs to be cleared first
+            val action = resultAction
             resultAction = null
+            action?.invoke(it.resultCode == RESULT_OK, it.data)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,9 +105,11 @@ open class AndromedaActivity : AppCompatActivity(), IPermissionRequester, Intent
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == permissionRequestCode) {
-            permissionAction?.invoke()
+            // The action may start another request, so it needs to be cleared first
+            val action = permissionAction
             permissionRequestCode = null
             permissionAction = null
+            action?.invoke()
         }
     }
 

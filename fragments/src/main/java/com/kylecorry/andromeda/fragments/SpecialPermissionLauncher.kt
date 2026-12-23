@@ -53,8 +53,10 @@ internal class SpecialPermissionLauncher(
         }
     }
 
-    private fun onResume(){
-        action?.invoke()
+    private fun onResume() {
+        // The action may start another request, so it needs to be cleared first
+        val pendingAction = action
         action = null
+        pendingAction?.invoke()
     }
 }
