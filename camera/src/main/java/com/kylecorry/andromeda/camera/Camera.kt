@@ -120,8 +120,6 @@ class Camera(
         get() = _hasValidReading
 
     private var cachedFOV: Pair<Float, Float>? = null
-    private var cachedFullPreviewSize: Size? = null
-    private var cachedCroppedPreviewSize: Size? = null
 
     @OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
     override fun startImpl() {
@@ -426,7 +424,7 @@ class Camera(
     override fun getZoomedFOV(): Pair<Float, Float>? {
         val fov = getFOV() ?: return null
         val zoom = zoom?.ratio?.coerceAtLeast(0.05f) ?: return fov
-        return fov.first / zoom to fov.second / zoom
+        return scaleFOV(fov.first, 1 / zoom) to scaleFOV(fov.second, 1 / zoom)
     }
 
     override fun setFocusDistancePercentage(distance: Float?) {
@@ -554,72 +552,29 @@ class Camera(
     }
 
     override fun getPreviewSize(cropToView: Boolean): Size? {
-        // TODO: When should this be reset?
-        if (cropToView && cachedCroppedPreviewSize != null) {
-            return cachedCroppedPreviewSize
-        } else if (!cropToView && cachedFullPreviewSize != null) {
-            return cachedFullPreviewSize
-        }
-
-        val size = tryOrDefault(null) {
+        return tryOrDefault(null) {
             val resolution = preview?.resolutionInfo?.resolution ?: return@tryOrDefault null
             val rotation = preview?.resolutionInfo?.rotationDegrees ?: return@tryOrDefault null
-            val rotated = if (rotation == 90 || rotation == 270) {
-                Size(resolution.height, resolution.width)
+            val isRotated = rotation == 90 || rotation == 270
+            val aspectRatio = if (isRotated) {
+                resolution.height / resolution.width.toFloat()
             } else {
-                resolution
+                resolution.width / resolution.height.toFloat()
             }
-            val viewSize =
-                previewView?.let { Size(it.width, it.height) } ?: return@tryOrDefault null
+            val view = previewView ?: return@tryOrDefault null
 
-            when (previewView.scaleType) {
-                PreviewView.ScaleType.FILL_START, PreviewView.ScaleType.FILL_CENTER, PreviewView.ScaleType.FILL_END -> {
-                    if (cropToView) {
-                        viewSize
-                    } else {
-                        // Calculate the size of the preview after it's been scaled to fill the preview
-                        val ratioBitmap = rotated.width.toFloat() / rotated.height.toFloat()
-                        val ratioMax = viewSize.width.toFloat() / viewSize.height.toFloat()
-                        var finalWidth = viewSize.width
-                        var finalHeight = viewSize.height
-                        if (ratioMax > ratioBitmap) {
-                            finalHeight = (viewSize.width.toFloat() / ratioBitmap).toInt()
-                        } else {
-                            finalWidth = (viewSize.height.toFloat() * ratioBitmap).toInt()
-                        }
-                        Size(finalWidth, finalHeight)
-                    }
-                }
-
-                PreviewView.ScaleType.FIT_START, PreviewView.ScaleType.FIT_CENTER, PreviewView.ScaleType.FIT_END -> {
-                    // If it is smaller than the view, return the view size
-                    if (rotated.width <= viewSize.width && rotated.height <= viewSize.height) {
-                        return@tryOrDefault viewSize
-                    }
-
-                    // TODO: Extract this to a method
-                    // Otherwise it gets scaled to fit the view
-                    val ratioBitmap = rotated.width.toFloat() / rotated.height.toFloat()
-                    val ratioMax = viewSize.width.toFloat() / viewSize.height.toFloat()
-                    var finalWidth = viewSize.width
-                    var finalHeight = viewSize.height
-                    if (ratioMax > ratioBitmap) {
-                        finalWidth = (viewSize.height.toFloat() * ratioBitmap).toInt()
-                    } else {
-                        finalHeight = (viewSize.width.toFloat() / ratioBitmap).toInt()
-                    }
-                    Size(finalWidth, finalHeight)
-                }
+            val isFilled = when (view.scaleType) {
+                PreviewView.ScaleType.FILL_START, PreviewView.ScaleType.FILL_CENTER, PreviewView.ScaleType.FILL_END -> true
+                PreviewView.ScaleType.FIT_START, PreviewView.ScaleType.FIT_CENTER, PreviewView.ScaleType.FIT_END -> false
             }
-        }
 
-        if (cropToView) {
-            cachedCroppedPreviewSize = size
-        } else {
-            cachedFullPreviewSize = size
-        }
+            if (isFilled && cropToView) {
+                return@tryOrDefault Size(view.width, view.height)
+            }
 
-        return size
+            val (width, height) = scalePreview(aspectRatio, view.width, view.height, isFilled)
+            Size(width, height)
+        }
     }
 
     override fun getPreviewFOV(cropToView: Boolean): Pair<Float, Float>? {
@@ -632,12 +587,12 @@ class Camera(
         val fullPreviewSize = getPreviewSize(false) ?: return null
         val croppedPreviewSize = getPreviewSize(true) ?: return null
         val xFov = if (fullPreviewSize.width > croppedPreviewSize.width) {
-            fov.first * (croppedPreviewSize.width / fullPreviewSize.width.toFloat())
+            scaleFOV(fov.first, croppedPreviewSize.width / fullPreviewSize.width.toFloat())
         } else {
             fov.first
         }
         val yFov = if (fullPreviewSize.height > croppedPreviewSize.height) {
-            fov.second * (croppedPreviewSize.height / fullPreviewSize.height.toFloat())
+            scaleFOV(fov.second, croppedPreviewSize.height / fullPreviewSize.height.toFloat())
         } else {
             fov.second
         }
