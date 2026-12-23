@@ -1,19 +1,20 @@
 package com.kylecorry.andromeda.signal
 
-import com.kylecorry.sol.math.arithmetic.Arithmetic
-
-
-internal class NrCellSignalDistanceCalculator(private val subcarrierSpacingExponent: Int = 0) :
-    CellSignalDistanceCalculator {
-
-    private val binDistance = 78.125f / (Arithmetic.power(2, subcarrierSpacingExponent))
+/**
+ * Calculates the distance using a round trip timing advance in microseconds
+ */
+internal class NrCellSignalDistanceCalculator : CellSignalDistanceCalculator {
 
     override fun getTimingAdvanceDistance(timingAdvance: Int): Float {
-        // This will suffice for now (not exact): https://5g-tools.com/5g-nr-timing-advance-ta-distance-calculator/
-        return timingAdvance * binDistance
+        return timingAdvance * METERS_PER_MICROSECOND
     }
 
     override fun getTimingAdvanceDistanceError(timingAdvance: Int): Float {
-        return binDistance / 2
+        return METERS_PER_MICROSECOND / 2
+    }
+
+    companion object {
+        // Half the distance light travels in a microsecond, since the timing advance is a round trip
+        private const val METERS_PER_MICROSECOND = 149.89623f
     }
 }

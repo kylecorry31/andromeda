@@ -210,7 +210,6 @@ class CellSignalSensor(
                             it.isRegistered,
                             it.isConnected(),
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) signalStrength?.timingAdvanceMicros else null,
-                            // TODO: Detect subcarrier frequency from cell identity
                             NrCellSignalDistanceCalculator()
                         )
                     }
