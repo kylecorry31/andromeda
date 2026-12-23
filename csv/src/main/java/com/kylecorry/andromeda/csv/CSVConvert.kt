@@ -67,9 +67,11 @@ object CSVConvert {
         var currentRow = mutableListOf<String>()
         val currentCell = StringBuilder()
         var insideQuotes = false
+        var hasUnfinishedRow = false
         var i = 0
         while (i < csv.length) {
             val char = csv[i]
+            hasUnfinishedRow = true
             when (char) {
                 '"' -> {
                     // #5a or #6/7
@@ -96,7 +98,7 @@ object CSVConvert {
                     if (insideQuotes) {
                         currentCell.append(char)
                     } else {
-                        if (i < csv.lastIndex && csv[i + 1] == '\n') {
+                        if (char == '\r' && i < csv.lastIndex && csv[i + 1] == '\n') {
                             // Also skip the LF in CRLF
                             i++
                         }
@@ -104,6 +106,7 @@ object CSVConvert {
                         rows.add(currentRow)
                         currentRow = mutableListOf()
                         currentCell.clear()
+                        hasUnfinishedRow = false
                     }
                 }
 
@@ -115,11 +118,8 @@ object CSVConvert {
         }
 
         // Add the last cell and row if necessary
-        if (currentCell.isNotEmpty()) {
+        if (hasUnfinishedRow) {
             currentRow.add(currentCell.toString())
-        }
-
-        if (currentRow.isNotEmpty()) {
             rows.add(currentRow)
         }
 

@@ -2,6 +2,10 @@ package com.kylecorry.andromeda.csv
 
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import java.util.stream.Stream
 
 internal class CSVConvertTest {
 
@@ -38,5 +42,27 @@ internal class CSVConvertTest {
         val actual = CSVConvert.parse(csv)
 
         assertEquals(expected, actual)
+    }
+
+    @ParameterizedTest
+    @MethodSource("provideEmptyValues")
+    fun parseEmptyValues(csv: String, expected: List<List<String>>) {
+        assertEquals(expected, CSVConvert.parse(csv))
+    }
+
+    companion object {
+        @JvmStatic
+        fun provideEmptyValues(): Stream<Arguments> {
+            return Stream.of(
+                Arguments.of("", emptyList<List<String>>()),
+                Arguments.of("a,b,", listOf(listOf("a", "b", ""))),
+                Arguments.of("a,b,\n", listOf(listOf("a", "b", ""))),
+                Arguments.of("a,\"\"", listOf(listOf("a", ""))),
+                Arguments.of("a\n\"\"", listOf(listOf("a"), listOf(""))),
+                Arguments.of("a\n\nb", listOf(listOf("a"), listOf(""), listOf("b"))),
+                Arguments.of("a\r\n\r\nb\r\n", listOf(listOf("a"), listOf(""), listOf("b"))),
+                Arguments.of("a\rb\r", listOf(listOf("a"), listOf("b"))),
+            )
+        }
     }
 }
