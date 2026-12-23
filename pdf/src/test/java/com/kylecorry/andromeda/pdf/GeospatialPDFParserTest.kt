@@ -35,8 +35,8 @@ internal class GeospatialPDFParserTest {
     }
 
     @ParameterizedTest
-    @MethodSource("provideObjectStreams")
-    fun parseObjectStreams(objects: String) {
+    @MethodSource("provideViewports")
+    fun parseViewports(objects: String) {
         val metadata = GeospatialPDFParser().parse("%PDF-1.7\n$objects\n%%EOF".byteInputStream())
 
         assertEquals(
@@ -48,6 +48,14 @@ internal class GeospatialPDFParserTest {
             ),
             metadata?.points
         )
+    }
+
+    @Test
+    fun parseWithoutGeospatialViewport() {
+        val pdf = """1 0 obj
+<</Type /Page /MediaBox [0 0 612 800] /VP [<</Type /Viewport /BBox [0 0 10 10]>>]>>
+endobj"""
+        assertNull(GeospatialPDFParser().parse(pdf.byteInputStream()))
     }
 
     private fun pdf(measureGcs: String, gcsObject: String) = """%PDF-1.7
@@ -68,9 +76,18 @@ $gcsObject
         private const val MEASURE =
             "<</Type /Measure /Subtype /GEO /GPTS [10 20 10 21 11 21 11 20] /LPTS [0 0 1 0 1 1 0 1]>>"
         private const val MAP = "<</Type /Viewport /BBox [100 100 500 700] /Measure $MEASURE>>"
+        private const val INSET = "<</Type /Viewport /BBox [0 0 50 50] /Measure $MEASURE>>"
+        private const val LEGEND = "<</Type /Viewport /Name (Legend [1) /BBox [0 0 600 90]>>"
+        private const val ESCAPED_LEGEND = "<</Type /Viewport /Name (Legend \\([1) /BBox [0 0 600 90]>>"
+        private const val DRAWING =
+            "<</Type /Viewport /BBox [0 0 600 800] /Measure <</Type /Measure /Subtype /RL>>>>"
+        private const val LARGE_MAP = "<</Type /Viewport /BBox [0 0 612 800] /Measure $MEASURE>>"
         private const val MEDIA_BOX = "/MediaBox [0 0 612 800]"
 
         private fun obj(id: Int, content: String) = "$id 0 obj\n$content\nendobj"
+
+        private fun page(viewports: String) =
+            obj(1, "<</Type /Page /VP $viewports $MEDIA_BOX>>")
 
         private fun objectStream(separator: String): String {
             val page = "<</Type /Page /VP [3 0 R] $MEDIA_BOX>>"
@@ -83,8 +100,26 @@ $gcsObject
         }
 
         @JvmStatic
-        fun provideObjectStreams(): Stream<String> {
+        fun provideViewports(): Stream<String> {
             return Stream.of(
+                page("[2 0 R]") + "\n" + obj(2, MAP),
+                obj(1, "<</Type /Page $MEDIA_BOX>>") + "\n" + obj(2, MAP),
+                // Inline viewports
+                page("[$MAP]"),
+                page("[$MAP $INSET]"),
+                page("[$INSET $MAP]"),
+                page("4 0 R") + "\n" + obj(4, "[$INSET $MAP]"),
+                // A viewport without a geo measure is first
+                page("[$LEGEND $MAP]"),
+                page("[2 0 R 3 0 R]") + "\n" + obj(2, LEGEND) + "\n" + obj(3, MAP),
+                obj(1, "<</Type /Page $MEDIA_BOX>>") + "\n" + obj(2, LEGEND) + "\n" + obj(3, MAP),
+                page("[$ESCAPED_LEGEND $MAP]"),
+                // The largest viewport has a measure which isn't geospatial
+                page("[$DRAWING $MAP]"),
+                // Another page has a larger map
+                page("[2 0 R]") + "\n" + obj(2, MAP) + "\n" +
+                        obj(7, "<</Type /Page /VP [8 0 R] $MEDIA_BOX>>") + "\n" + obj(8, LARGE_MAP),
+                // Object streams
                 objectStream(" "),
                 objectStream("\n"),
                 objectStream("\r\n"),

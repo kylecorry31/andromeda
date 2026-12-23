@@ -16,47 +16,21 @@ class GeospatialPDFParser {
     fun parse(pdf: InputStream): GeospatialPDFMetadata? {
         val objects = pdfParser.parse(pdf, ignoreStreams = true)
 
-        // TODO: Support multiple pages - pages are linked to viewports through the VP array
+        // TODO: Support multiple pages
         val page = getPage(objects)
-        val viewports = getViewports(objects)
+        val mediabox = page?.getDoubleArray("/MediaBox") ?: return null
 
-        for (viewport in viewports) {
-            val vp = viewport.getProperty<PDFValue.PDFDictionary>("/vp")
-            val viewportProperties = viewport.getProperties()
-            val vpMeasure = vp?.getProperties("/Measure", objects)
-            // If the VP has a larger bounding box and it has a geo measure, use that instead
-            val actingVP =
-                if (vp != null && vpMeasure != null && isGeoMeasure(vpMeasure) && getBoundingBoxArea(
-                        vp
-                    ) > getBoundingBoxArea(viewportProperties)
-                ) {
-                    vp
-                } else {
-                    viewportProperties
+        // The largest viewport is the main map, others may be insets
+        return getViewports(page, objects)
+            .sortedByDescending { getBoundingBoxArea(it) }
+            .firstNotNullOfOrNull { viewport ->
+                val measure = viewport.getProperties("/Measure", objects)
+                    ?.takeIf { isGeoMeasure(it) }
+                measure?.let {
+                    getMetadata(mediabox, viewport, it, it.getProperties("/GCS", objects))
                 }
-
-
-            val mediabox =
-                (page ?: viewport).getDoubleArray("/mediabox") ?: vp?.getDoubleArray("/mediabox")
-                ?: emptyList()
-
-            val measure = if (actingVP == vp) {
-                vpMeasure
-            } else {
-                viewportProperties.getProperties("/Measure", objects)
             }
-            if (measure == null || !isGeoMeasure(measure)) {
-                return null
-            }
-
-            val gcs = measure.getProperties("/GCS", objects)
-
-            return getMetadata(mediabox, actingVP, measure, gcs) ?: continue
-        }
-
-        return null
     }
-
 
     private fun getMetadata(
         mediabox: List<Double>,
@@ -136,33 +110,33 @@ class GeospatialPDFParser {
         )
     }
 
-    private fun getViewports(objects: List<PDFValue.PDFObject>): List<PDFValue.PDFObject> {
-        return objects.getByProperty("/Type", PDFValue.PDFName("/Viewport"))
+    private fun getViewports(
+        page: PDFValue.PDFDictionary,
+        objects: List<PDFValue.PDFObject>
+    ): List<PDFValue.PDFDictionary> {
+        val pageViewports = page["/VP"]?.resolve(objects) as? PDFValue.PDFArray
+        return pageViewports?.values
+            ?.mapNotNull { it.resolve(objects) as? PDFValue.PDFDictionary }
+            ?.ifEmpty { null }
+            ?: objects.getByProperty("/Type", PDFValue.PDFName("/Viewport"))
+                .map { it.getProperties() }
     }
 
-    private fun getPage(objects: List<PDFValue.PDFObject>): PDFValue.PDFObject? {
+    private fun getPage(objects: List<PDFValue.PDFObject>): PDFValue.PDFDictionary? {
         return objects.getByProperty("/Type", PDFValue.PDFName("/Page")).firstOrNull()
+            ?.getProperties()
+    }
+
+    private fun PDFValue.resolve(objects: List<PDFValue.PDFObject>): PDFValue? {
+        return if (this is PDFValue.PDFIndirectObject) {
+            objects.getById(id)?.content?.firstOrNull()
+        } else {
+            this
+        }
     }
 
     private fun isGeoMeasure(measure: PDFValue.PDFDictionary): Boolean {
         return measure.hasValue("/subtype", PDFValue.PDFName("/GEO"))
-    }
-
-    private fun List<PDFValue.PDFObject>.getByProperty(
-        property: String,
-        value: PDFValue
-    ): List<PDFValue.PDFObject> {
-        return this.filter {
-            it.getProperty<PDFValue>(property) == value
-        }
-    }
-
-    private fun List<PDFValue.PDFObject>.getById(id: Int): PDFValue.PDFObject? {
-        return this.firstOrNull { it.id == id }
-    }
-
-    private fun PDFValue.PDFObject.getDoubleArray(property: String): List<Double>? {
-        return getProperty<PDFValue.PDFArray>(property)?.values?.mapNotNull { (it as? PDFValue.PDFNumber)?.value?.toDouble() }
     }
 
     private fun PDFValue.PDFDictionary.getDoubleArray(property: String): List<Double> {
@@ -172,33 +146,11 @@ class GeospatialPDFParser {
 
     private fun getBoundingBoxArea(viewport: PDFValue.PDFDictionary): Float {
         val bbox = viewport.getDoubleArray("/bbox")
+        if (bbox.size < 4) {
+            return 0f
+        }
         val width = (bbox[2] - bbox[0]).absoluteValue
         val height = (bbox[3] - bbox[1]).absoluteValue
         return (width * height).toFloat()
-    }
-
-    private fun PDFValue.PDFObject.getProperties(): PDFValue.PDFDictionary {
-        return content.firstOrNull { it is PDFValue.PDFDictionary } as? PDFValue.PDFDictionary
-            ?: PDFValue.PDFDictionary(emptyMap())
-    }
-
-    private fun PDFValue.PDFDictionary.getProperties(
-        key: String,
-        objects: List<PDFValue.PDFObject>
-    ): PDFValue.PDFDictionary? {
-        val property = get(key)
-        return when (property) {
-            is PDFValue.PDFIndirectObject -> {
-                objects.getById(property.id)?.getProperties()
-            }
-
-            is PDFValue.PDFDictionary -> {
-                property
-            }
-
-            else -> {
-                null
-            }
-        }
     }
 }
