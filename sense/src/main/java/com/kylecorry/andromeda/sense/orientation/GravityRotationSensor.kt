@@ -5,9 +5,7 @@ import com.kylecorry.andromeda.core.sensors.AbstractSensor
 import com.kylecorry.andromeda.core.sensors.Quality
 import com.kylecorry.andromeda.sense.accelerometer.IAccelerometer
 import com.kylecorry.sol.math.Quaternion
-import com.kylecorry.sol.math.QuaternionMath
 import kotlin.math.sign
-import kotlin.math.sqrt
 
 /**
  * A sensor which uses the gravity sensor to determine orientation
@@ -20,7 +18,6 @@ class GravityRotationSensor(
 
     private val rotationMatrix = FloatArray(16)
     private val _quaternion = Quaternion.zero.toFloatArray()
-    private val temp = FloatArray(4)
     private val mockMagneticField = FloatArray(3)
 
     private val lock = Any()
@@ -45,24 +42,15 @@ class GravityRotationSensor(
         hasAccelerometerReading = true
         synchronized(lock) {
             // TODO: There's definitely a better way to do this
-            SensorManager.getRotationMatrix(
+            val hasRotation = SensorManager.getRotationMatrix(
                 rotationMatrix,
                 null,
                 accelerometer.rawAcceleration,
                 getMockMagneticField()
             )
-
-            val trace = rotationMatrix[0] + rotationMatrix[5] + rotationMatrix[10]
-            val r = sqrt(1 + trace)
-            val s = 1 / (2 * r)
-            temp[0] = (rotationMatrix[6] - rotationMatrix[9]) * s
-            temp[1] = (rotationMatrix[8] - rotationMatrix[2]) * s
-            temp[2] = (rotationMatrix[1] - rotationMatrix[4]) * s
-            temp[3] = r / 2
-
-            // TODO: Instead of inverting, use the correct values from the rotation matrix
-            QuaternionMath.inverse(temp, temp)
-            temp.copyInto(_quaternion)
+            if (hasRotation) {
+                getQuaternionFromRotationMatrix(rotationMatrix, _quaternion)
+            }
         }
 
         setEventTimeFrom(accelerometer)

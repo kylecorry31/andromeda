@@ -9,8 +9,10 @@ import com.kylecorry.sol.math.Quaternion
 import com.kylecorry.sol.math.QuaternionMath
 import com.kylecorry.sol.math.Vector3
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.absoluteValue
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -19,6 +21,63 @@ class OrientationSensorTest {
     private val accelerometer = MockVectorSensor()
     private val magnetometer = MockVectorSensor()
     private val listener = { true }
+
+    @Test
+    fun geomagneticOrientationIsCorrectAtAnyRotation() {
+        val sensor = CustomGeomagneticRotationSensor(magnetometer, accelerometer)
+        sensor.start(listener)
+
+        for (axis in axes) {
+            for (angle in -180..180 step 15) {
+                val expected = quaternion(axis, angle.toFloat())
+                accelerometer.reading = toDevice(expected, floatArrayOf(0f, 0f, 9.8f))
+                magnetometer.reading = toDevice(expected, floatArrayOf(0f, 20f, -40f))
+                accelerometer.update()
+                magnetometer.update()
+
+                assertSameRotation("$axis at $angle", expected, sensor.rawOrientation)
+            }
+        }
+        sensor.stop(listener)
+    }
+
+    @Test
+    fun gravityOrientationMatchesGravityAtAnyRotation() {
+        val sensor = GravityRotationSensor(accelerometer)
+        sensor.start(listener)
+
+        for (axis in axes) {
+            for (angle in -170..170 step 20) {
+                val rotation = quaternion(axis, angle.toFloat())
+                val gravity = toDevice(rotation, floatArrayOf(0f, 0f, 9.8f))
+                accelerometer.reading = gravity
+                accelerometer.update()
+                if (gravity.any { it.absoluteValue < 0.01f }) {
+                    // The gravity sensor can't determine an orientation
+                    continue
+                }
+
+                assertArrayEquals(
+                    "$axis at $angle",
+                    gravity,
+                    toDevice(sensor.rawOrientation, floatArrayOf(0f, 0f, 9.8f)),
+                    0.01f
+                )
+            }
+        }
+        sensor.stop(listener)
+    }
+
+    @Test
+    fun orientationIsUnchangedWhenThereIsNoRotation() {
+        val sensor = CustomGeomagneticRotationSensor(magnetometer, accelerometer)
+        sensor.start(listener)
+        accelerometer.update()
+        magnetometer.update()
+
+        assertArrayEquals(Quaternion.zero.toFloatArray(), sensor.rawOrientation, 0f)
+        sensor.stop(listener)
+    }
 
     @Test
     fun orientationReadingsDoNotChange() {
@@ -43,13 +102,21 @@ class OrientationSensorTest {
     }
 
     private fun update(wrapped: MockOrientationSensor, angle: Float) {
-        val rotation = quaternion(Vector3(1f, 2f, 3f), angle)
+        val rotation = quaternion(axes.last(), angle)
         accelerometer.reading = toDevice(rotation, floatArrayOf(0f, 0f, 9.8f))
         magnetometer.reading = toDevice(rotation, floatArrayOf(0f, 20f, -40f))
         wrapped.rawOrientation = rotation
         accelerometer.update()
         magnetometer.update()
         wrapped.update()
+    }
+
+    private fun assertSameRotation(message: String, expected: FloatArray, actual: FloatArray) {
+        // A quaternion and its negative are the same rotation
+        val dot = expected.indices.map { expected[it] * actual[it] }.sum()
+        val sign = if (dot < 0) -1 else 1
+        assertArrayEquals(message, expected, actual.map { it * sign }.toFloatArray(), 0.001f)
+        assertTrue(message, actual[3] >= 0)
     }
 
     private fun quaternion(axis: Vector3, degrees: Float): FloatArray {
@@ -72,5 +139,17 @@ class OrientationSensorTest {
         override fun filter(newReading: FloatArray, reading: FloatArray) {
             newReading.copyInto(reading)
         }
+    }
+
+    companion object {
+        private val axes = listOf(
+            Vector3(0f, 0f, 1f),
+            Vector3(1f, 0f, 0f),
+            Vector3(0f, 1f, 0f),
+            Vector3(1f, 1f, 0f),
+            Vector3(3f, 1f, 2f),
+            Vector3(2f, 3f, 1f),
+            Vector3(1f, 2f, 3f)
+        )
     }
 }
