@@ -25,6 +25,7 @@ class AsyncImageView(context: Context, attrs: AttributeSet?) : AppCompatImageVie
     private var imageLoader = CoroutineQueueRunner()
     private var loadJob: Job? = null
     private var lastBitmap: Bitmap? = null
+    private var loadOwner: LifecycleOwner? = null
 
     var clearOnPause = false
 
@@ -32,10 +33,10 @@ class AsyncImageView(context: Context, attrs: AttributeSet?) : AppCompatImageVie
         lifecycleOwner: LifecycleOwner,
         provider: suspend () -> Bitmap
     ) {
-        lifecycleOwner.lifecycle.removeObserver(this)
+        cancelLoad()
+        loadOwner = lifecycleOwner
         lifecycleOwner.lifecycle.addObserver(this)
 
-        cancelLoad()
         loadJob = lifecycleOwner.lifecycleScope.launch {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 imageLoader.replace {
@@ -99,6 +100,8 @@ class AsyncImageView(context: Context, attrs: AttributeSet?) : AppCompatImageVie
     }
 
     private fun cancelLoad() {
+        loadOwner?.lifecycle?.removeObserver(this)
+        loadOwner = null
         loadJob?.cancel()
         imageLoader.cancel()
     }

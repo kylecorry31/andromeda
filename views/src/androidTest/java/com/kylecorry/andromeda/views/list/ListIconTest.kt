@@ -85,6 +85,20 @@ class ListIconTest {
         assertEquals(true, image.drawable != null)
     }
 
+    @Test
+    fun staticIconsAreNotClearedOnPause() {
+        moveTo(Lifecycle.State.RESUMED)
+        val icon = ColorDrawable(Color.RED)
+        instrumentation.runOnMainSync {
+            AsyncListIcon(owner, { load("A") }, clearOnPause = true).apply(image)
+            DrawableListIcon(icon).apply(image)
+        }
+
+        pauseAndResume()
+
+        assertEquals(icon, image.drawable)
+    }
+
     private fun load(name: String): Bitmap {
         loads.add(name)
         return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
