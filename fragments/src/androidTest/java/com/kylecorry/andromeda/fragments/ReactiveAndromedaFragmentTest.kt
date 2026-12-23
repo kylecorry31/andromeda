@@ -112,6 +112,22 @@ class ReactiveAndromedaFragmentTest {
     }
 
     @Test
+    fun cancelledBackgroundActionDoesNotRun() {
+        var didRun = false
+        scenario.moveToState(Lifecycle.State.STARTED)
+        onMain {
+            fragment.inBackground(cancelWhenBelowState = false) { didRun = true }.cancel()
+        }
+        onMain {
+            fragment.inBackground(cancelWhenBelowState = false) { didRun = true }
+        }
+        scenario.moveToState(Lifecycle.State.DESTROYED)
+        Thread.sleep(200)
+
+        assertEquals(false, didRun)
+    }
+
+    @Test
     fun backgroundEffectIsNotRetriedWhenItCancelsItself() {
         var runs = 0
         fragment.update = {

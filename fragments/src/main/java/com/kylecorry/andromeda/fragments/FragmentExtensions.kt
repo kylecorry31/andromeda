@@ -143,7 +143,7 @@ fun LifecycleOwner.inBackground(
 
         if (!cancelWhenBelowState) {
             // The block will just run until completion once the state is reached
-            waitUntilState(minimumState, throwOnCancel = false)
+            waitUntilState(minimumState, throwOnCancel = true)
             block()
         } else {
             // The block will be cancelled if the state falls below the minimum state
