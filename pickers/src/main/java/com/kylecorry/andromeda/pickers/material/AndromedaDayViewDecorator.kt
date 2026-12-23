@@ -56,6 +56,8 @@ open class AndromedaDayViewDecorator {
     ): Drawable? {
         var drawable = Resources.drawable(context, drawableId) ?: return null
         if (color != null) {
+            // WHY: Drawables from the same resource share their state
+            drawable = drawable.mutate()
             drawable.setTint(color)
         }
 
