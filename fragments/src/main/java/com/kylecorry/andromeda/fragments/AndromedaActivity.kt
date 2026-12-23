@@ -2,7 +2,6 @@ package com.kylecorry.andromeda.fragments
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.PersistableBundle
 import android.view.KeyEvent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -36,8 +35,8 @@ open class AndromedaActivity : AppCompatActivity(), IPermissionRequester, Intent
             resultAction = null
         }
 
-    override fun onCreate(savedInstanceState: Bundle?, persistentState: PersistableBundle?) {
-        super.onCreate(savedInstanceState, persistentState)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         lifecycleHookTrigger.bind(this)
         scheduleStateUpdates(hooks)
         specialPermissionLauncher = SpecialPermissionLauncher(this, this)
