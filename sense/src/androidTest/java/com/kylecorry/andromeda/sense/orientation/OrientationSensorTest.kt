@@ -101,6 +101,14 @@ class OrientationSensorTest {
         sensors.forEach { it.stop(listener) }
     }
 
+    @Test
+    fun filteredOrientationKeepsTheQuality() {
+        val sensor = FilteredOrientationSensor(MockOrientationSensor(Quality.Moderate, 5f), passThrough)
+
+        assertEquals(Quality.Moderate, sensor.quality)
+        assertEquals(5f, sensor.headingAccuracy)
+    }
+
     private fun update(wrapped: MockOrientationSensor, angle: Float) {
         val rotation = quaternion(axes.last(), angle)
         accelerometer.reading = toDevice(rotation, floatArrayOf(0f, 0f, 9.8f))

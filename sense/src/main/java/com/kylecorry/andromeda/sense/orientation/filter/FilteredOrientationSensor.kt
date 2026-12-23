@@ -1,6 +1,7 @@
 package com.kylecorry.andromeda.sense.orientation.filter
 
 import com.kylecorry.andromeda.core.sensors.AbstractSensor
+import com.kylecorry.andromeda.core.sensors.Quality
 import com.kylecorry.andromeda.sense.orientation.IOrientationSensor
 import com.kylecorry.sol.math.Quaternion
 
@@ -34,7 +35,10 @@ class FilteredOrientationSensor(
         get() = hasReading && sensor.hasValidReading
 
     override val headingAccuracy: Float?
-        get() = null
+        get() = sensor.headingAccuracy
+
+    override val quality: Quality
+        get() = sensor.quality
 
     override val orientation: Quaternion
         get() = Quaternion.from(rawOrientation)
