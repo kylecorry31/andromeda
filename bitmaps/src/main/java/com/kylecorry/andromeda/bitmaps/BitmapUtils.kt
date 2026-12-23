@@ -9,7 +9,6 @@ import android.graphics.Color
 import android.graphics.ImageFormat.YUV_420_888
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Point
 import android.graphics.Rect
 import android.media.Image
 import android.util.Size
@@ -27,8 +26,6 @@ import com.kylecorry.andromeda.core.units.PixelCoordinate
 import com.kylecorry.sol.math.Range
 import com.kylecorry.sol.math.interpolation.Interpolation
 import java.io.InputStream
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 object BitmapUtils {
@@ -69,48 +66,63 @@ object BitmapUtils {
         enforceBounds: Boolean = false
     ): Bitmap? {
         try {
-            val decoder = if (android.os.Build.VERSION.SDK_INT > android.os.Build.VERSION_CODES.R) {
-                BitmapRegionDecoder.newInstance(stream)
-            } else {
-                @Suppress("DEPRECATION")
-                BitmapRegionDecoder.newInstance(stream, false)
-            } ?: return null
-
-            if (!enforceBounds || (region.left % 2 == 0 && region.top % 2 == 0)) {
-                return decoder.decodeRegion(region, options)
+            val decoder = createRegionDecoder(stream) ?: return null
+            return try {
+                decoder.decodeRegion(region, options, enforceBounds)
+            } finally {
+                decoder.recycle()
             }
-
-            // Need to start on an even pixel or Android will not respect the bounds
-            val offsetX = region.left % 2
-            val offsetY = region.top % 2
-
-            val newRect = Rect(
-                region.left - offsetX,
-                region.top - offsetY,
-                region.right,
-                region.bottom
-            )
-
-            val decodedBitmap = decoder.decodeRegion(newRect, options)
-
-            val bitmap = Bitmap.createBitmap(
-                decodedBitmap,
-                offsetX,
-                offsetY,
-                region.width(),
-                region.height()
-            )
-
-            if (bitmap != decodedBitmap) {
-                decodedBitmap.recycle()
-            }
-
-            return bitmap
         } finally {
             if (autoClose) {
                 stream.close()
             }
         }
+    }
+
+    internal fun createRegionDecoder(stream: InputStream): BitmapRegionDecoder? {
+        return if (android.os.Build.VERSION.SDK_INT > android.os.Build.VERSION_CODES.R) {
+            BitmapRegionDecoder.newInstance(stream)
+        } else {
+            @Suppress("DEPRECATION")
+            BitmapRegionDecoder.newInstance(stream, false)
+        }
+    }
+
+    internal fun BitmapRegionDecoder.decodeRegion(
+        region: Rect,
+        options: Options?,
+        enforceBounds: Boolean
+    ): Bitmap? {
+        if (!enforceBounds || (region.left % 2 == 0 && region.top % 2 == 0)) {
+            return decodeRegion(region, options)
+        }
+
+        // Need to start on an even pixel or Android will not respect the bounds
+        val offsetX = region.left % 2
+        val offsetY = region.top % 2
+
+        val newRect = Rect(
+            region.left - offsetX,
+            region.top - offsetY,
+            region.right,
+            region.bottom
+        )
+
+        val decodedBitmap = decodeRegion(newRect, options)
+
+        val bitmap = Bitmap.createBitmap(
+            decodedBitmap,
+            offsetX,
+            offsetY,
+            region.width(),
+            region.height()
+        )
+
+        if (bitmap != decodedBitmap) {
+            decodedBitmap.recycle()
+        }
+
+        return bitmap
     }
 
     fun getBitmapSize(path: String): Size? {
@@ -641,96 +653,15 @@ object BitmapUtils {
         options: Options? = null,
         enforceBounds: Boolean = true
     ): Bitmap {
-        val left = rect.left
-        val top = rect.top
-        val right = rect.right
-        val fullImageWidth = imageSize.width
-
-        val rectsToLoad = mutableListOf<Pair<Point, Rect>>()
-
-        // Center
-        val centerIntersection = getIntersection(rect, imageSize)
-        val centerOffsetX = centerIntersection.left - left
-        val centerOffsetY = centerIntersection.top - top
-        if (centerIntersection.width() > 0 && centerIntersection.height() > 0) {
-            rectsToLoad.add(
-                Pair(
-                    Point(centerOffsetX, centerOffsetY),
-                    centerIntersection
-                )
-            )
-        }
-
-        // Left (display the right side of the image)
-        if (wrap && centerOffsetX > 0) {
-            val leftRect = Rect(
-                fullImageWidth - centerOffsetX,
-                centerIntersection.top,
-                fullImageWidth,
-                centerIntersection.bottom
-            )
-            rectsToLoad.add(
-                Pair(
-                    Point(0, centerOffsetY),
-                    leftRect
-                )
-            )
-        }
-
-        // Right (display the left side of the image)
-        if (wrap && right > fullImageWidth) {
-            val rightRect = Rect(
-                0,
-                centerIntersection.top,
-                right - fullImageWidth,
-                centerIntersection.bottom
-            )
-            rectsToLoad.add(
-                Pair(
-                    Point(centerIntersection.width() + centerOffsetX, centerOffsetY),
-                    rightRect
-                )
-            )
-        }
-
-        val resultBitmap = createBitmap(destinationSize.width, destinationSize.height)
-        val canvas = Canvas(resultBitmap)
-        for ((offset, rectToLoad) in rectsToLoad) {
-            val bitmap = decodeRegion(
-                stream,
-                rectToLoad,
-                options,
-                autoClose = false,
-                enforceBounds = enforceBounds
-            ) ?: continue
-            try {
-                val sourceRect = Rect(0, 0, bitmap.width, bitmap.height)
-                val pctLeftX = offset.x / rect.width().toFloat()
-                val pctTopY = offset.y / rect.height().toFloat()
-                val pctRightX = (offset.x + rectToLoad.width()) / rect.width().toFloat()
-                val pctBottomY = (offset.y + rectToLoad.height()) / rect.height().toFloat()
-
-                val destRect = Rect(
-                    (pctLeftX * destinationSize.width).toInt(),
-                    (pctTopY * destinationSize.height).toInt(),
-                    (pctRightX * destinationSize.width).toInt(),
-                    (pctBottomY * destinationSize.height).toInt()
-                )
-                canvas.drawBitmap(bitmap, sourceRect, destRect, null)
-            } finally {
-                bitmap.recycle()
-            }
-        }
-
-        return resultBitmap
-    }
-
-    private fun getIntersection(rect: Rect, imageSize: Size): Rect {
-        val left = max(0, rect.left)
-        val top = max(0, rect.top)
-        val right = min(imageSize.width, rect.right)
-        val bottom = min(imageSize.height, rect.bottom)
-        return Rect(left, top, right, bottom)
+        return ImageRegionLoader.decodeBitmapRegionWrapped(
+            stream,
+            rect,
+            imageSize,
+            destinationSize,
+            wrap,
+            options,
+            enforceBounds
+        )
     }
 
     enum class BlendMode {

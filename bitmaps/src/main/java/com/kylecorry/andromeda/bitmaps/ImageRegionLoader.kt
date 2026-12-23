@@ -7,6 +7,7 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.util.Size
 import androidx.core.graphics.createBitmap
+import com.kylecorry.andromeda.bitmaps.BitmapUtils.decodeRegion
 import java.io.InputStream
 import kotlin.math.max
 import kotlin.math.min
@@ -75,32 +76,37 @@ object ImageRegionLoader {
         }
 
         val resultBitmap = createBitmap(destinationSize.width, destinationSize.height)
-        val canvas = Canvas(resultBitmap)
-        for ((offset, rectToLoad) in rectsToLoad) {
-            val bitmap = BitmapUtils.decodeRegion(
-                stream,
-                rectToLoad,
-                options,
-                autoClose = false,
-                enforceBounds = enforceBounds
-            ) ?: continue
-            try {
-                val sourceRect = Rect(0, 0, bitmap.width, bitmap.height)
-                val pctLeftX = offset.x / rect.width().toFloat()
-                val pctTopY = offset.y / rect.height().toFloat()
-                val pctRightX = (offset.x + rectToLoad.width()) / rect.width().toFloat()
-                val pctBottomY = (offset.y + rectToLoad.height()) / rect.height().toFloat()
+        if (rectsToLoad.isEmpty()) {
+            return resultBitmap
+        }
 
-                val destRect = Rect(
-                    (pctLeftX * destinationSize.width).toInt(),
-                    (pctTopY * destinationSize.height).toInt(),
-                    (pctRightX * destinationSize.width).toInt(),
-                    (pctBottomY * destinationSize.height).toInt()
-                )
-                canvas.drawBitmap(bitmap, sourceRect, destRect, null)
-            } finally {
-                bitmap.recycle()
+        val canvas = Canvas(resultBitmap)
+        // The decoder consumes the stream, so it needs to be shared between the regions
+        val decoder = BitmapUtils.createRegionDecoder(stream) ?: return resultBitmap
+        try {
+            for ((offset, rectToLoad) in rectsToLoad) {
+                val bitmap =
+                    decoder.decodeRegion(rectToLoad, options, enforceBounds) ?: continue
+                try {
+                    val sourceRect = Rect(0, 0, bitmap.width, bitmap.height)
+                    val pctLeftX = offset.x / rect.width().toFloat()
+                    val pctTopY = offset.y / rect.height().toFloat()
+                    val pctRightX = (offset.x + rectToLoad.width()) / rect.width().toFloat()
+                    val pctBottomY = (offset.y + rectToLoad.height()) / rect.height().toFloat()
+
+                    val destRect = Rect(
+                        (pctLeftX * destinationSize.width).toInt(),
+                        (pctTopY * destinationSize.height).toInt(),
+                        (pctRightX * destinationSize.width).toInt(),
+                        (pctBottomY * destinationSize.height).toInt()
+                    )
+                    canvas.drawBitmap(bitmap, sourceRect, destRect, null)
+                } finally {
+                    bitmap.recycle()
+                }
             }
+        } finally {
+            decoder.recycle()
         }
 
         return resultBitmap
