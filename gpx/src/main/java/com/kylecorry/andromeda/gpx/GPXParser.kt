@@ -14,7 +14,7 @@ import com.kylecorry.sol.units.Coordinate
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.time.Instant
+import java.time.OffsetDateTime
 import androidx.core.graphics.toColorInt
 import androidx.core.text.htmlEncode
 
@@ -183,7 +183,7 @@ object GPXParser {
             if (time == null) {
                 null
             } else {
-                Instant.parse(time)
+                OffsetDateTime.parse(time).toInstant()
             }
         } catch (e: Exception) {
             null

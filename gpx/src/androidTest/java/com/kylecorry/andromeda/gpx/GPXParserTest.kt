@@ -200,6 +200,22 @@ class GPXParserTest {
     }
 
     @Test
+    fun parseTimes() {
+        val expected = Instant.parse("2024-01-01T09:00:00Z")
+        val times = mapOf(
+            "2024-01-01T09:00:00Z" to expected,
+            "2024-01-01T09:00:00.000Z" to expected,
+            "2024-01-01T10:00:00+01:00" to expected,
+            "2024-01-01T03:30:00-05:30" to expected,
+            "yesterday" to null
+        )
+        for ((time, instant) in times) {
+            val xml = """<gpx><wpt lat="1.0" lon="2.0"><time>$time</time></wpt></gpx>"""
+            assertEquals(time, instant, GPXParser.parse(xml).waypoints.single().time)
+        }
+    }
+
+    @Test
     fun toGPX() {
         val replaceRegex = ">\\s+".toRegex()
         val xml = gpx.replace(replaceRegex, ">")
