@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.telephony.CellIdentityNr
 import android.telephony.CellInfo
 import android.telephony.CellInfoCdma
 import android.telephony.CellInfoGsm
@@ -19,10 +20,8 @@ import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
-import androidx.core.math.MathUtils
 import com.kylecorry.luna.concurrency.SafeExecutor
 import com.kylecorry.andromeda.core.sensors.AbstractSensor
-import com.kylecorry.andromeda.core.sensors.Quality
 import com.kylecorry.andromeda.core.time.AndroidTime
 import com.kylecorry.luna.time.CoroutineTimer
 import com.kylecorry.andromeda.core.tryOrNothing
@@ -202,7 +201,7 @@ class CellSignalSensor(
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && it is CellInfoNr -> {
                         val signalStrength = it.cellSignalStrength as? CellSignalStrengthNr
                         RawCellSignal(
-                            it.cellIdentity.operatorAlphaLong.toString(),
+                            (it.cellIdentity as? CellIdentityNr)?.nci.toString(),
                             getTimestamp(it),
                             it.cellSignalStrength.dbm,
                             it.cellSignalStrength.level,
@@ -226,16 +225,7 @@ class CellSignalSensor(
             hasReading = true
             setEventTimeToNow()
 
-            var latestSignals = (raw ?: oldSignals).map {
-                val old = oldSignals.find { signal -> it.id == signal.id }
-                if (old == null) {
-                    it
-                } else {
-                    if (old.time > it.time) old else it
-                }
-            }
-
-            latestSignals = applyOverrides(latestSignals)
+            val latestSignals = applyOverrides(raw?.keepLatest(oldSignals) ?: oldSignals)
 
             oldSignals = latestSignals
 
@@ -327,52 +317,5 @@ class CellSignalSensor(
         } else {
             false
         }
-    }
-
-    private class RawCellSignal(
-        val id: String,
-        val time: Instant,
-        val dbm: Int,
-        val level: Int,
-        val network: CellNetwork,
-        val isRegistered: Boolean,
-        val isConnected: Boolean,
-        val timingAdvanceDistance: Int? = null,
-        val distanceCalculator: CellSignalDistanceCalculator? = null
-    ) {
-        val percent: Float
-            get() {
-                return MathUtils.clamp(
-                    100f * (dbm - network.minDbm) / (network.maxDbm - network.minDbm).toFloat(),
-                    0f,
-                    100f
-                )
-            }
-
-        val quality: Quality
-            get() = when (level) {
-                3, 4 -> Quality.Good
-                2 -> Quality.Moderate
-                0 -> Quality.Unknown
-                else -> Quality.Poor
-            }
-
-        val timingDistanceMeters: Float?
-            get() {
-                return if (timingAdvanceDistance == null || timingAdvanceDistance <= 0 || timingAdvanceDistance == CellInfo.UNAVAILABLE || distanceCalculator == null) {
-                    null
-                } else {
-                    distanceCalculator.getTimingAdvanceDistance(timingAdvanceDistance)
-                }
-            }
-
-        val timingDistanceErrorMeters: Float?
-            get() {
-                return if (timingAdvanceDistance == null || timingAdvanceDistance <= 0 || timingAdvanceDistance == CellInfo.UNAVAILABLE || distanceCalculator == null) {
-                    null
-                } else {
-                    distanceCalculator.getTimingAdvanceDistanceError(timingAdvanceDistance)
-                }
-            }
     }
 }
