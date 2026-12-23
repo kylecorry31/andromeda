@@ -25,7 +25,7 @@ mockitoKotlinVersion = "6.4.0"
 preferenceKtxVersion = "1.2.1"
 printVersion = "1.1.0"
 recyclerviewVersion = "1.4.0"
-solVersion = "19.4.3"
+solVersion = "20.0.0"
 workRuntimeKtxVersion = "2.12.0"
 zxingVersion = "3.5.4"
 
