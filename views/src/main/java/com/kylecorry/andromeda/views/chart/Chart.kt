@@ -75,6 +75,7 @@ class Chart : CanvasView, IChart {
     private var _currentChartYMaximum: Float = 0f
 
     private val chartClipPath = Path()
+    private var lastViewport: List<Float>? = null
 
     override val xRange: Range<Float>
         get() = Range(_currentXMinimum, _currentXMaximum)
@@ -93,28 +94,35 @@ class Chart : CanvasView, IChart {
 
     override fun draw() {
         clear()
-        // Invalidate all layers if one changed
-        var isInvalidated = false
-        if (_layers.any { it.hasChanges }) {
-            isInvalidated = true
-            _layers.forEach { it.invalidate() }
-            updateRange()
-        }
         updateRange()
         resetChartBounds()
         drawLabelsAndGrid()
 
-        push()
-        if (isInvalidated) {
-            chartClipPath.rewind()
-            chartClipPath.addRect(
-                _currentChartXMinimum,
-                _currentChartYMinimum,
-                _currentChartXMaximum,
-                _currentChartYMaximum,
-                Path.Direction.CW
-            )
+        // Invalidate all layers if one changed or if the mapping from data to pixels changed
+        val viewport = listOf(
+            _currentXMinimum,
+            _currentXMaximum,
+            _currentYMinimum,
+            _currentYMaximum,
+            _currentChartXMinimum,
+            _currentChartXMaximum,
+            _currentChartYMinimum,
+            _currentChartYMaximum
+        )
+        if (viewport != lastViewport || _layers.any { it.hasChanges }) {
+            lastViewport = viewport
+            _layers.forEach { it.invalidate() }
         }
+
+        push()
+        chartClipPath.rewind()
+        chartClipPath.addRect(
+            _currentChartXMinimum,
+            _currentChartYMinimum,
+            _currentChartXMaximum,
+            _currentChartYMaximum,
+            Path.Direction.CW
+        )
         clip(chartClipPath)
         drawBackground()
         drawData()
@@ -301,11 +309,11 @@ class Chart : CanvasView, IChart {
 
     fun plot(data: List<ChartLayer>) {
         _layers = data
+        lastViewport = null
         invalidate()
     }
 
     fun plot(vararg data: ChartLayer) {
-        data.forEach { it.invalidate() }
         plot(data.toList())
     }
 
