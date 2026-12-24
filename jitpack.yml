@@ -2,4 +2,4 @@ jdk:
   - openjdk17
 before_install:
   - yes | sdkmanager --licenses
-  - sdkmanager "cmake;4.1.2"
+  - sdkmanager "cmake;3.22.1"
