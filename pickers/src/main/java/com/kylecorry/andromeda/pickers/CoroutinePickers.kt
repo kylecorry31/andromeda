@@ -3,11 +3,11 @@ package com.kylecorry.andromeda.pickers
 import android.content.Context
 import android.view.View
 import androidx.annotation.MenuRes
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 object CoroutinePickers {
 
@@ -19,7 +19,7 @@ object CoroutinePickers {
         hint: CharSequence? = null,
         okText: CharSequence? = context.getString(android.R.string.ok),
         cancelText: CharSequence? = context.getString(android.R.string.cancel)
-    ) = suspendCoroutine<String?> { cont ->
+    ) = suspendCancellableCoroutine<String?> { cont ->
         Pickers.text(
             context,
             title,
@@ -29,7 +29,9 @@ object CoroutinePickers {
             okText,
             cancelText
         ) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
         }
     }
 
@@ -37,25 +39,29 @@ object CoroutinePickers {
         context: Context,
         use24Hours: Boolean,
         default: LocalTime = LocalTime.now()
-    ) = suspendCoroutine<LocalTime?> { cont ->
+    ) = suspendCancellableCoroutine<LocalTime?> { cont ->
         Pickers.time(
             context,
             use24Hours,
             default
         ) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
         }
     }
 
     suspend fun date(
         context: Context,
         default: LocalDate = LocalDate.now()
-    ) = suspendCoroutine<LocalDate?> { cont ->
+    ) = suspendCancellableCoroutine<LocalDate?> { cont ->
         Pickers.date(
             context,
             default
         ) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
         }
     }
 
@@ -63,22 +69,28 @@ object CoroutinePickers {
         context: Context,
         use24Hours: Boolean,
         default: LocalDateTime = LocalDateTime.now()
-    ) = suspendCoroutine<LocalDateTime?> { cont ->
+    ) = suspendCancellableCoroutine<LocalDateTime?> { cont ->
         Pickers.datetime(context, use24Hours, default) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
         }
     }
 
-    suspend fun menu(anchorView: View, @MenuRes menu: Int) = suspendCoroutine<Int> { cont ->
+    suspend fun menu(anchorView: View, @MenuRes menu: Int) = suspendCancellableCoroutine<Int> { cont ->
         Pickers.menu(anchorView, menu) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
             true
         }
     }
 
-    suspend fun menu(anchorView: View, items: List<CharSequence?>) = suspendCoroutine<Int> { cont ->
+    suspend fun menu(anchorView: View, items: List<CharSequence?>) = suspendCancellableCoroutine<Int> { cont ->
         Pickers.menu(anchorView, items) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
             true
         }
     }
@@ -93,7 +105,7 @@ object CoroutinePickers {
         hint: CharSequence? = null,
         okText: CharSequence? = context.getString(android.R.string.ok),
         cancelText: CharSequence? = context.getString(android.R.string.cancel)
-    ) = suspendCoroutine<Number?> { cont ->
+    ) = suspendCancellableCoroutine<Number?> { cont ->
         Pickers.number(
             context,
             title,
@@ -105,7 +117,9 @@ object CoroutinePickers {
             okText,
             cancelText
         ) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
         }
     }
 
@@ -116,9 +130,11 @@ object CoroutinePickers {
         defaultSelectedIndex: Int = -1,
         okText: CharSequence? = context.getString(android.R.string.ok),
         cancelText: CharSequence? = context.getString(android.R.string.cancel)
-    ) = suspendCoroutine<Int?> { cont ->
+    ) = suspendCancellableCoroutine<Int?> { cont ->
         Pickers.item(context, title, items, defaultSelectedIndex, okText, cancelText) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
         }
     }
 
@@ -129,9 +145,11 @@ object CoroutinePickers {
         defaultSelectedIndices: List<Int> = listOf(),
         okText: CharSequence? = context.getString(android.R.string.ok),
         cancelText: CharSequence? = context.getString(android.R.string.cancel)
-    ) = suspendCoroutine<List<Int>?> { cont ->
+    ) = suspendCancellableCoroutine<List<Int>?> { cont ->
         Pickers.items(context, title, items, defaultSelectedIndices, okText, cancelText) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
         }
     }
 

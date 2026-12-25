@@ -2,8 +2,8 @@ package com.kylecorry.andromeda.alerts
 
 import android.content.Context
 import android.view.View
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 object CoroutineAlerts {
 
@@ -18,7 +18,7 @@ object CoroutineAlerts {
         cancelOnOutsideTouch: Boolean = true,
         allowLinks: Boolean = false,
         scrollable: Boolean = false
-    ) = suspendCoroutine { cont ->
+    ) = suspendCancellableCoroutine { cont ->
         Alerts.dialog(
             context,
             title,
@@ -31,7 +31,9 @@ object CoroutineAlerts {
             cancelOnOutsideTouch,
             scrollable
         ) {
-            cont.resume(it)
+            if (cont.isActive) {
+                cont.resume(it)
+            }
         }
     }
 }

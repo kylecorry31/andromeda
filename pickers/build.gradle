@@ -38,6 +38,7 @@ dependencies {
     implementation project(':alerts')
     coreLibraryDesugaring libs.desugar
     implementation libs.androidx.core.ktx
+    implementation libs.kotlinx.coroutines.android
     implementation libs.androidx.appcompat
     implementation libs.material
     testImplementation libs.junit
