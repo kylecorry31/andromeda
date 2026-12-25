@@ -4,7 +4,6 @@ import android.net.Uri
 import android.os.Parcelable
 import com.kylecorry.andromeda.core.math.DecimalFormatter
 import com.kylecorry.andromeda.core.units.CoordinateParceler
-import com.kylecorry.sol.science.geography.formatting.DecimalDegreesCoordinateFormat
 import com.kylecorry.sol.units.Coordinate
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
@@ -35,20 +34,24 @@ data class GeoUri(
      * coordinate in the q parameter, or the search term if there is no coordinate.
      */
     val label: String?
-        get() {
-            val label = queryParameters["label"] ?: queryPlace?.second ?: query.takeIf { resolvedCoordinate == null }
-            return label?.takeIf { it.isNotBlank() }
-        }
+        get() = listOf(
+            queryParameters["label"],
+            queryPlace?.second,
+            query.takeIf { resolvedCoordinate == null }
+        ).firstOrNull { !it.isNullOrBlank() }
 
-    // Spaces can be encoded as a plus sign, which Uri.decode does not handle
     private val query: String
-        get() = queryParameters["q"].orEmpty().replace('+', ' ').trim()
+        get() = queryParameters["q"].orEmpty().trim()
 
     private val queryPlace: Pair<Coordinate, String>?
         get() {
             val matches = coordinateWithLabelRegex.find(query) ?: return null
-            val coordinate = coordinateFormat.parse(matches.groupValues[1]) ?: return null
-            return coordinate to matches.groupValues[2]
+            val latitude = matches.groupValues[1].toDouble()
+            val longitude = matches.groupValues[2].toDouble()
+            if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) {
+                return null
+            }
+            return Coordinate(latitude, longitude) to matches.groupValues[3]
         }
 
     override fun toString(): String {
@@ -69,8 +72,9 @@ data class GeoUri(
     }
 
     companion object {
-        private val coordinateFormat = DecimalDegreesCoordinateFormat()
-        private val coordinateWithLabelRegex = Regex("^([^(]+)(?:\\((.*)\\))?$")
+        private const val DEGREES = "([+-]?[0-9]*\\.?[0-9]+)°?"
+        private val coordinateWithLabelRegex =
+            Regex("^$DEGREES\\s*,\\s*$DEGREES\\s*(?:\\((.*)\\))?$", RegexOption.DOT_MATCHES_ALL)
 
         fun from(uri: Uri): GeoUri? {
             return parse(uri.toString())
@@ -78,7 +82,7 @@ data class GeoUri(
 
         fun parse(uriString: String): GeoUri? {
             val pattern =
-                "geo:(-?[0-9]*\\.?[0-9]+),(-?[0-9]*\\.?[0-9]+)(?:,(-?[0-9]*\\.?[0-9]+))?(?:\\?(.*))?"
+                "geo:(-?[0-9]*\\.?[0-9]+),(-?[0-9]*\\.?[0-9]+)(?:,(-?[0-9]*\\.?[0-9]+))?(?:;[^?]*)?(?:\\?(.*))?"
             val regex = Regex(pattern)
 
             val matches = regex.find(uriString)
@@ -88,7 +92,7 @@ data class GeoUri(
                 val lng = matches.groupValues[2].toDouble()
                 val altitude = matches.groupValues[3].toFloatOrNull()
                 val query =
-                    matches.groupValues[4].split("&").map { it.split("=", limit = 2).map { Uri.decode(it) } }
+                    matches.groupValues[4].split("&").map { it.split("=", limit = 2).map { decode(it) } }
 
                 val pairs = query.mapNotNull {
                     if (it.size == 2) {
@@ -102,6 +106,11 @@ data class GeoUri(
             }
 
             return null
+        }
+
+        // Spaces can be encoded as a plus sign, which Uri.decode does not handle
+        private fun decode(value: String): String {
+            return Uri.decode(value.replace('+', ' '))
         }
     }
 
