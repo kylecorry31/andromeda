@@ -297,12 +297,12 @@ object GPXParser {
     }
 
     private fun toXML(trackSegment: GPXTrackSegment): XMLNode {
-        val children = mutableListOf<XMLNode>()
-        for (waypoint in trackSegment.points) {
-            children.add(toXML(waypoint, "trkpt"))
-        }
-
-        return XMLNode("trkseg", emptyMap(), null, children)
+        return XMLNode(
+            "trkseg",
+            emptyMap(),
+            null,
+            LazyMappedList(trackSegment.points) { toXML(it, "trkpt") }
+        )
     }
 
     private fun toXML(route: GPXRoute): XMLNode {
@@ -336,5 +336,18 @@ object GPXParser {
         }
 
         return XMLNode("rte", emptyMap(), null, children)
+    }
+
+    /**
+     * Maps each item when it is read and does not keep the result, so a long track is not held in memory as XML
+     */
+    private class LazyMappedList<T, R>(
+        private val items: List<T>,
+        private val transform: (T) -> R
+    ) : AbstractList<R>() {
+        override val size: Int
+            get() = items.size
+
+        override fun get(index: Int): R = transform(items[index])
     }
 }
