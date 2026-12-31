@@ -60,8 +60,8 @@ object VDOM {
 
         // Delete extra children
         if (newDom is ViewGroup) {
-            for (i in nonNullChildren.size until newDom.childCount) {
-                newDom.removeViewAt(i)
+            while (newDom.childCount > nonNullChildren.size) {
+                newDom.removeViewAt(newDom.childCount - 1)
             }
         }
 
