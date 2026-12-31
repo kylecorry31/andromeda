@@ -1,10 +1,19 @@
 package com.kylecorry.andromeda.pdf
 
+import com.kylecorry.lynx.Sample
+import com.kylecorry.lynx.anyBoolean
+import com.kylecorry.lynx.anyByte
+import com.kylecorry.lynx.anyElement
+import com.kylecorry.lynx.anyInt
+import com.kylecorry.lynx.anyList
+import com.kylecorry.lynx.anyOf
+import com.kylecorry.lynx.anyString
+import com.kylecorry.lynx.anyValue
+import com.kylecorry.lynx.anyWeighted
 import com.kylecorry.lynx.checkThat
-import com.kylecorry.lynx.edgeCaseInt
-import com.kylecorry.lynx.everySample
+import com.kylecorry.lynx.value
+import com.kylecorry.lynx.passesChecks
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 /**
  * Parsing PDF objects and writing them back.
@@ -20,84 +29,87 @@ class PDFPropertyTest {
     private val stringCharacters =
         listOf("a", "1", " ", "/", "<", ">", "<<", ">>", "[", "]", "é", "R", "\n", "%", "endobj", "stream\n")
 
-    private fun Random.space(): String = listOf(" ", "\n", "\r\n", "\r", "\t", "  ").random(this)
+    private fun anySpace() = anyOf(" ", "\n", "\r\n", "\r", "\t", "  ")
 
-    private fun Random.optionalSpace(): String = if (nextBoolean()) "" else space()
+    private fun anyOptionalSpace() = anyValue { if (anyBoolean().value) "" else anySpace().value }
 
-    private fun Random.letters(length: IntRange): String {
-        return List(edgeCaseInt(length)) { "abcXYZ019".random(this) }.joinToString("")
-    }
+    private fun anyLetters(length: IntRange) = anyString(length, "abcXYZ019".map { it.toString() })
 
     /** The contents of a literal string: its brackets are balanced or escaped */
-    private fun Random.literalContent(depth: Int = 0): String {
-        return List(edgeCaseInt(0..5)) {
-            when (nextInt(8)) {
+    private fun anyLiteralContent(depth: Int = 0): Sample<String, (String) -> Boolean> = anyValue {
+        val anyPiece = anyValue {
+            when (anyInt(0, 7, favorEdgeCases = false).value) {
                 0 -> "\\("
                 1 -> "\\)"
                 2 -> "\\\\"
-                3 -> if (depth < 2) "(${literalContent(depth + 1)})" else "b"
-                else -> stringCharacters.random(this)
+                3 -> if (depth < 2) "(${anyLiteralContent(depth + 1).value})" else "b"
+                else -> anyElement(stringCharacters).value
             }
-        }.joinToString("")
+        }
+        anyList(anyPiece, 0..5).value.joinToString("")
     }
 
-    private fun Random.number(): Written {
-        val whole = edgeCaseInt(0..100000).toString()
-        val fraction = edgeCaseInt(0..999).toString()
-        val digits = listOf(whole, "$whole.$fraction", ".$fraction", "$whole.").random(this)
-        val text = listOf("", "+", "-").random(this) + digits
-        return Written(PDFValue.PDFNumber(text.toDouble()), text)
+    private fun anyNumber() = anyValue {
+        val whole = anyInt(0, 100000).value.toString()
+        val fraction = anyInt(0, 999).value.toString()
+        val digits = anyOf(whole, "$whole.$fraction", ".$fraction", "$whole.").value
+        val text = anyOf("", "+", "-").value + digits
+        Written(PDFValue.PDFNumber(text.toDouble()), text)
     }
 
-    private fun Random.simpleValue(): Written {
-        return when (nextInt(7)) {
-            0 -> letters(1..4).let { Written(PDFValue.PDFName(it), "/$it") }
-            1 -> number()
-            2 -> nextBoolean().let { Written(PDFValue.PDFBoolean(it), it.toString()) }
+    private fun anySimpleValue() = anyValue {
+        when (anyInt(0, 6, favorEdgeCases = false).value) {
+            0 -> anyLetters(1..4).value.let { Written(PDFValue.PDFName(it), "/$it") }
+            1 -> anyNumber().value
+            2 -> anyBoolean().value.let { Written(PDFValue.PDFBoolean(it), it.toString()) }
             3 -> Written(PDFValue.PDFNull(), "null")
-            4 -> literalContent().let { Written(PDFValue.PDFString(it), "($it)") }
+            4 -> anyLiteralContent().value.let { Written(PDFValue.PDFString(it), "($it)") }
             5 -> {
-                val hex = List(edgeCaseInt(0..6)) { "0123456789ABCDEF".random(this) }.joinToString("")
+                val hex = anyString(0..6, "0123456789ABCDEF".map { it.toString() }).value
                 Written(PDFValue.PDFString(hex, isHex = true), "<$hex>")
             }
 
             else -> {
-                val id = edgeCaseInt(0..999)
-                val generation = edgeCaseInt(0..9)
-                Written(PDFValue.PDFIndirectObject(id, generation), "$id${space()}$generation${space()}R")
+                val id = anyInt(0, 999).value
+                val generation = anyInt(0, 9).value
+                val text = "$id${anySpace().value}$generation${anySpace().value}R"
+                Written(PDFValue.PDFIndirectObject(id, generation), text)
             }
         }
     }
 
-    private fun Random.value(depth: Int): Written {
-        return when (if (depth < 3) nextInt(6) else 0) {
-            4 -> array(depth + 1)
-            5 -> dictionary(depth + 1)
-            else -> simpleValue()
+    // Arrays and dictionaries are only nested three deep
+    private fun anyWritten(depth: Int): Sample<Written, (Written) -> Boolean> = anyValue {
+        when (if (depth < 3) anyInt(0, 5, favorEdgeCases = false).value else 0) {
+            4 -> anyArray(depth + 1).value
+            5 -> anyDictionary(depth + 1).value
+            else -> anySimpleValue().value
         }
     }
 
     // Tokens which start or end with a delimiter don't need a space between them
-    private fun Random.join(first: String, second: String): String {
+    private fun anyJoined(first: String, second: String) = anyValue {
         val isDelimited = first.lastOrNull() in listOf(null, ']', ')', '>', '[') ||
                 second.firstOrNull() in listOf(null, '/', '[', '(', '<', ']', '>')
-        return first + (if (isDelimited) optionalSpace() else space()) + second
+        first + (if (isDelimited) anyOptionalSpace() else anySpace()).value + second
     }
 
-    private fun Random.array(depth: Int): Written {
-        val items = List(edgeCaseInt(0..4)) { value(depth) }
-        val text = items.fold("[") { text, item -> join(text, item.text) }
-        return Written(PDFValue.PDFArray(items.map { it.value }), join(text, "]"))
+    private fun anyArray(depth: Int): Sample<Written, (Written) -> Boolean> = anyValue {
+        val items = anyList(anyWritten(depth), 0..4).value
+        val text = items.fold("[") { text, item -> anyJoined(text, item.text).value }
+        Written(PDFValue.PDFArray(items.map { it.value }), anyJoined(text, "]").value)
     }
 
-    private fun Random.dictionary(depth: Int): Written {
+    private fun anyDictionary(depth: Int): Sample<Written, (Written) -> Boolean> = anyValue {
         // Names are not case sensitive, so two keys can't differ only in case
-        val keys = List(edgeCaseInt(0..4)) { letters(1..4) }.distinctBy { it.lowercase() }
-        val entries = keys.map { PDFValue.PDFName(it) to value(depth) }
-        val text = entries.fold("<<") { text, (key, value) -> join(join(text, key.name), value.text) }
-        return Written(
+        val keys = anyList(anyLetters(1..4), 0..4).value.distinctBy { it.lowercase() }
+        val entries = keys.map { PDFValue.PDFName(it) to anyWritten(depth).value }
+        val text = entries.fold("<<") { text, (key, value) ->
+            anyJoined(anyJoined(text, key.name).value, value.text).value
+        }
+        Written(
             PDFValue.PDFDictionary(entries.associate { it.first to it.second.value }),
-            join(text, ">>")
+            anyJoined(text, ">>").value
         )
     }
 
@@ -141,16 +153,50 @@ class PDFPropertyTest {
         return PDFValue.PDFDictionary(entries.associate { PDFValue.PDFName(it.first) to it.second })
     }
 
+    private fun anyPDFDictionary() = anyValue { anyDictionary(depth = 1).value.value }
+
+    // Also has brackets and backslashes which are not balanced or escaped
+    private fun anyUnbalancedText() = anyString(0..8, stringCharacters + listOf("(", ")", "\\"))
+
+    // Brackets and backslashes are left out, since they change where a string ends. Weighted towards the
+    // bytes of multi byte UTF-8 characters
+    private fun anyStringBytes() = anyValue {
+        val bytes = (0..255).filter { it.toChar() !in "()\\" }
+        val anyContentByte = anyWeighted(3 to anyOf(97, 0xC3, 0xA9), 1 to anyElement(bytes))
+        anyList(anyContentByte, 0..8).value.map { it.toByte() }.toByteArray()
+    }
+
+    // Weighted towards the line endings and words around which the stream starts and ends
+    private fun anyStreamContent() = anyValue {
+        val pieces = listOf("\n", "\r", " ", "\u0000", "endstream", "endobj", "stream\n", "(")
+        val anyPiece = anyWeighted(
+            1 to anyValue { anyElement(pieces).value.toByteArray() },
+            1 to anyValue { byteArrayOf(anyByte(favorEdgeCases = false).value) }
+        )
+        anyList(anyPiece, 0..8).value.fold(ByteArray(0), ByteArray::plus)
+    }
+
+    private fun anyComment() = anyString(0..6, listOf("(", ")", "\\", "endobj", "stream", " ", "a"))
+
+    // "endobj" is removed, since it can't then be told which one ends the object
+    private fun anyUnclosedContent() = anyValue { anyLiteralContent().value.replace("endobj", "") }
+
+    // Made of the parts of PDF objects, so that it is often nearly valid
+    private fun anyInvalidBody() = anyString(
+        0..15,
+        listOf("<<", ">>", "<", ">", "[", "]", "(", ")", "\\", "/", " ", "\n", "a", "1", "0", "R", ".", "-", "+", "true", "null", "%")
+    )
+
     @Test
     fun `values are parsed the same however they are spaced`() {
-        checkThat(everySample { dictionary(depth = 1) }).satisfies { dictionary ->
+        checkThat(anyDictionary(depth = 1)).satisfies { dictionary ->
             parseBody(dictionary.text).map { plain(it) } == listOf(plain(dictionary.value))
         }
     }
 
     @Test
     fun `written values read back unchanged`() {
-        checkThat(everySample { dictionary(depth = 1).value }).satisfies { dictionary ->
+        checkThat(anyPDFDictionary()).satisfies { dictionary ->
             rewrite(dictionary).map { plain(it) } == listOf(plain(dictionary))
         }
     }
@@ -158,10 +204,7 @@ class PDFPropertyTest {
     // Unbalanced brackets must be escaped to be written, so those strings don't read back unchanged
     @Test
     fun `no string can change the values written after it`() {
-        val characters = stringCharacters + listOf("(", ")", "\\")
-        checkThat(everySample {
-            List(edgeCaseInt(0..8)) { characters.random(this) }.joinToString("")
-        }).satisfies { text ->
+        checkThat(anyUnbalancedText()).satisfies { text ->
             val dictionary = dictionaryOf("A" to PDFValue.PDFString(text), "B" to PDFValue.PDFNumber(1))
             val read = rewrite(dictionary).single() as PDFValue.PDFDictionary
             read["A"] is PDFValue.PDFString && plain(read["B"]!!) == 1.0 && read.properties.size == 2
@@ -171,11 +214,7 @@ class PDFPropertyTest {
     // Brackets and backslashes are left out, since they change where a string ends
     @Test
     fun `no byte of a string is lost, even if it is not UTF-8`() {
-        val bytes = (0..255).filter { it.toChar() !in "()\\" }
-        // Weighted towards the bytes of multi byte UTF-8 characters
-        checkThat(everySample {
-            ByteArray(edgeCaseInt(0..8)) { listOf(97, 0xC3, 0xA9, bytes.random(this)).random(this).toByte() }
-        }).satisfies { content ->
+        checkThat(anyStringBytes()).satisfies { content ->
             val pdf = "1 0 obj\n<</A (".toByteArray() + content + ")>>\nendobj\n".toByteArray()
             val dictionary = parse(pdf).single().content.single() as PDFValue.PDFDictionary
             val read = (dictionary["A"] as PDFValue.PDFString).value
@@ -185,13 +224,7 @@ class PDFPropertyTest {
 
     @Test
     fun `written streams read back unchanged`() {
-        // Weighted towards the line endings and words around which the stream starts and ends
-        val pieces = listOf("\n", "\r", " ", "\u0000", "endstream", "endobj", "stream\n", "(")
-        checkThat(everySample {
-            List(edgeCaseInt(0..8)) {
-                if (nextBoolean()) pieces.random(this).toByteArray() else byteArrayOf(nextInt(256).toByte())
-            }.fold(ByteArray(0), ByteArray::plus)
-        }).satisfies { bytes ->
+        checkThat(anyStreamContent()).satisfies { bytes ->
             val dictionary = dictionaryOf("Length" to PDFValue.PDFNumber(bytes.size))
             val read = rewrite(dictionary, PDFValue.PDFStream(bytes)).last()
             read == PDFValue.PDFStream(bytes)
@@ -200,20 +233,16 @@ class PDFPropertyTest {
 
     @Test
     fun `text in a comment does not change where an object ends`() {
-        val pieces = listOf("(", ")", "\\", "endobj", "stream", " ", "a")
-        checkThat(everySample {
-            List(edgeCaseInt(0..6)) { pieces.random(this) }.joinToString("")
-        }).satisfies { comment ->
+        checkThat(anyComment()).satisfies { comment ->
             val objects = parse("1 0 obj\n<</A 1 %$comment\n>>\nendobj\n2 0 obj\n2\nendobj\n".toByteArray())
             objects.map { it.id } == listOf(1, 2)
         }
     }
 
-    // Broken files must not hide the objects which follow the broken one. "endobj" is removed from the
-    // string, since it can't then be told which one ends the object.
+    // Broken files must not hide the objects which follow the broken one
     @Test
     fun `an unclosed string does not lose the objects after it`() {
-        checkThat(everySample { literalContent().replace("endobj", "") }).satisfies { content ->
+        checkThat(anyUnclosedContent()).satisfies { content ->
             val objects = parse("1 0 obj\n<</A ($content>>\nendobj\n2 0 obj\n2\nendobj\n".toByteArray())
             objects.map { it.id } == listOf(1, 2)
         }
@@ -221,12 +250,8 @@ class PDFPropertyTest {
 
     @Test
     fun `any text can be parsed without failing`() {
-        val tokens = listOf("<<", ">>", "<", ">", "[", "]", "(", ")", "\\", "/", " ", "\n", "a", "1", "0", "R", ".", "-", "+", "true", "null", "%")
-        checkThat(everySample {
-            List(edgeCaseInt(0..15)) { tokens.random(this) }.joinToString("")
-        }).satisfies { text ->
+        checkThat(anyInvalidBody()).passesChecks { text ->
             parseBody(text)
-            true
         }
     }
 }

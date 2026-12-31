@@ -1,8 +1,15 @@
 package com.kylecorry.andromeda.preferences
 
+import com.kylecorry.lynx.anyBoolean
+import com.kylecorry.lynx.anyElement
+import com.kylecorry.lynx.anyInt
+import com.kylecorry.lynx.anyList
+import com.kylecorry.lynx.anyLong
+import com.kylecorry.lynx.anyOf
+import com.kylecorry.lynx.anyValue
+import com.kylecorry.lynx.anyWeighted
 import com.kylecorry.lynx.checkThat
-import com.kylecorry.lynx.edgeCaseInt
-import com.kylecorry.lynx.edgeCaseLong
+import com.kylecorry.lynx.value
 import com.kylecorry.lynx.system
 import com.kylecorry.luna.topics.generic.Topic
 import com.kylecorry.sol.units.Coordinate
@@ -10,7 +17,6 @@ import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import kotlin.random.Random
 
 /**
  * Reading preferences through a cache.
@@ -32,25 +38,28 @@ class CachedPreferencesPropertyTest {
         data object Clear : Operation
     }
 
-    private fun Random.value(key: Key): Any {
-        return when (key) {
-            Key.Int -> edgeCaseInt()
-            Key.Boolean -> nextBoolean()
-            Key.String -> listOf("", "a", "b").random(this)
-            Key.Float -> edgeCaseInt(-100..100) / 4f
-            Key.Double -> edgeCaseInt(-100..100) / 4.0
-            Key.Long -> edgeCaseLong()
+    private fun anyPreferenceValue(key: Key) = anyValue<Any> {
+        when (key) {
+            Key.Int -> anyInt().value
+            Key.Boolean -> anyBoolean().value
+            Key.String -> anyOf("", "a", "b").value
+            Key.Float -> anyInt(-100, 100).value / 4f
+            Key.Double -> anyInt(-100, 100).value / 4.0
+            Key.Long -> anyLong().value
             // Nanoseconds, which are more precise than what is stored
-            Key.Instant -> Instant.ofEpochSecond(edgeCaseLong(0L..2_000_000_000), edgeCaseLong(0L..999_999_999))
-            Key.Duration -> Duration.ofSeconds(edgeCaseLong(0L..1_000_000), edgeCaseLong(0L..999_999_999))
-            Key.Date -> LocalDate.ofEpochDay(edgeCaseLong(0L..30_000))
-            Key.Coordinate -> Coordinate(edgeCaseInt(-90..90).toDouble(), edgeCaseInt(-179..179).toDouble())
+            Key.Instant -> Instant.ofEpochSecond(anyLong(0, 2_000_000_000).value, anyLong(0, 999_999_999).value)
+            Key.Duration -> Duration.ofSeconds(anyLong(0, 1_000_000).value, anyLong(0, 999_999_999).value)
+            Key.Date -> LocalDate.ofEpochDay(anyLong(0, 30_000).value)
+            Key.Coordinate -> Coordinate(anyInt(-90, 90).value.toDouble(), anyInt(-179, 179).value.toDouble())
         }
     }
 
+    private fun anyKey() = anyElement(Key.entries)
+
     /** A value in the form that backups hold it */
-    private fun Random.preference(key: Key): Preference {
-        return when (val value = value(key)) {
+    private fun anyPreference() = anyValue {
+        val key = anyKey().value
+        when (val value = anyPreferenceValue(key).value) {
             is Int -> Preference(key.name, PreferenceType.Int, value)
             is Boolean -> Preference(key.name, PreferenceType.Boolean, value)
             is String -> Preference(key.name, PreferenceType.String, value)
@@ -65,18 +74,20 @@ class CachedPreferencesPropertyTest {
         }
     }
 
-    // Reads are the most common, so that values are often cached when something changes them
-    private fun Random.operation(): Operation {
-        val key = Key.entries.random(this)
-        return when (nextInt(10)) {
-            0, 1 -> Operation.Put(key, value(key), isExternal = false)
-            2 -> Operation.Put(key, value(key), isExternal = true)
-            3 -> Operation.Remove(key, isExternal = nextBoolean())
-            4 -> Operation.PutAll(List(edgeCaseInt(0..4)) { preference(Key.entries.random(this)) }, nextBoolean())
-            5 -> Operation.Clear
-            else -> Operation.Read(key)
-        }
+    private fun anyPut(isExternal: kotlin.Boolean) = anyValue {
+        val key = anyKey().value
+        Operation.Put(key, anyPreferenceValue(key).value, isExternal)
     }
+
+    // Reads are the most common, so that values are often cached when something changes them
+    private fun anyOperation() = anyWeighted(
+        4 to anyValue { Operation.Read(anyKey().value) },
+        2 to anyPut(isExternal = false),
+        1 to anyPut(isExternal = true),
+        1 to anyValue { Operation.Remove(anyKey().value, isExternal = anyBoolean().value) },
+        1 to anyValue { Operation.PutAll(anyList(anyPreference(), 0..4).value, anyBoolean().value) },
+        1 to anyOf(Operation.Clear)
+    )
 
     private fun IPreferences.put(key: Key, value: Any) {
         when (key) {
@@ -157,7 +168,7 @@ class CachedPreferencesPropertyTest {
     fun `reads through the cache match the preferences`() {
         checkThat(system { Cached() })
             .behavesLike { InMemoryPreferences() }
-            .underRandomOperations { operation() }
+            .underRandomOperations(anyOperation())
             .whenApplying { expected, actual, operation ->
                 apply(operation, expected, actual)
             }

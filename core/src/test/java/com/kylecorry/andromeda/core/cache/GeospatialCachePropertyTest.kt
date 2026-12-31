@@ -1,7 +1,12 @@
 package com.kylecorry.andromeda.core.cache
 
+import com.kylecorry.lynx.anyInt
+import com.kylecorry.lynx.anyList
+import com.kylecorry.lynx.anyOf
+import com.kylecorry.lynx.anyValue
+import com.kylecorry.lynx.anyWeighted
 import com.kylecorry.lynx.checkThat
-import com.kylecorry.lynx.edgeCaseInt
+import com.kylecorry.lynx.value
 import com.kylecorry.lynx.system
 import com.kylecorry.sol.units.Coordinate
 import com.kylecorry.sol.units.Distance
@@ -9,7 +14,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.Instant
-import kotlin.random.Random
 
 /**
  * A cache of values by location, with a size limit and an expiration.
@@ -52,20 +56,19 @@ class GeospatialCachePropertyTest {
     // About 4 meters apart
     private fun location(point: Int) = Coordinate(point * 0.000036, 0.0)
 
-    private fun Random.point() = edgeCaseInt(0 until POINTS)
+    private fun anyPoint() = anyInt(0, POINTS - 1)
 
-    private fun Random.operation(): Operation {
-        return when (nextInt(12)) {
-            0, 1, 2 -> Operation.Put(point())
-            3 -> Operation.PutAll(List(edgeCaseInt(1..3)) { point() })
-            4 -> Operation.Get(point())
-            5 -> Operation.GetAll(List(edgeCaseInt(1..3)) { point() })
-            6, 7 -> Operation.GetOrPut(point())
-            8 -> Operation.Invalidate(point())
-            9 -> Operation.InvalidateAll
-            else -> Operation.Wait(edgeCaseInt(1..DURATION.toInt() * 2))
-        }
-    }
+    // Mostly puts and reads, so that there are usually values to remove and expire
+    private fun anyOperation() = anyWeighted(
+        3 to anyValue { Operation.Put(anyPoint().value) },
+        1 to anyValue { Operation.PutAll(anyList(anyPoint(), 1..3).value) },
+        1 to anyValue { Operation.Get(anyPoint().value) },
+        1 to anyValue { Operation.GetAll(anyList(anyPoint(), 1..3).value) },
+        2 to anyValue { Operation.GetOrPut(anyPoint().value) },
+        1 to anyValue { Operation.Invalidate(anyPoint().value) },
+        1 to anyOf(Operation.InvalidateAll),
+        2 to anyValue { Operation.Wait(anyInt(1, DURATION.toInt() * 2).value) }
+    )
 
     /**
      * A value can be returned if it has not expired and was put near the point. A value is stored at an
@@ -111,7 +114,7 @@ class GeospatialCachePropertyTest {
         for (strategy in GeospatialCache.RemovalStrategy.entries) {
             for (size in 1..4) {
                 checkThat(system { History(size, strategy) })
-                    .underRandomOperations { operation() }
+                    .underRandomOperations(anyOperation())
                     .satisfies { history, operation ->
                         val returned = history.apply(operation)
                         isValid(history, operation, returned)

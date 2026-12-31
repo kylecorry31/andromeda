@@ -1,10 +1,14 @@
 package com.kylecorry.andromeda.core.system
 
+import com.kylecorry.lynx.anyDouble
+import com.kylecorry.lynx.anyFloat
+import com.kylecorry.lynx.anyMap
+import com.kylecorry.lynx.anyOrNull
+import com.kylecorry.lynx.anyString
+import com.kylecorry.lynx.anyValue
 import com.kylecorry.lynx.checkThat
-import com.kylecorry.lynx.edgeCaseDouble
-import com.kylecorry.lynx.edgeCaseFloat
-import com.kylecorry.lynx.edgeCaseInt
-import com.kylecorry.lynx.everySample
+import com.kylecorry.lynx.value
+import com.kylecorry.lynx.passesChecks
 import com.kylecorry.sol.units.Coordinate
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,7 +16,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.random.Random
 
 /**
  * Writing a geo URI and reading it back.
@@ -25,16 +28,16 @@ import kotlin.random.Random
 @Config(sdk = [35])
 class GeoUriPropertyTest {
 
-    private fun Random.text(): String {
-        val characters = listOf("a", " ", "+", "&", "=", "?", "#", "%", ";", ",", "(", "é", "\uD83D\uDE00", "\n")
-        return List(edgeCaseInt(0..6)) { characters.random(this) }.joinToString("")
-    }
+    private fun anyText() = anyString(
+        0..6,
+        listOf("a", " ", "+", "&", "=", "?", "#", "%", ";", ",", "(", "é", "\uD83D\uDE00", "\n")
+    )
 
-    private fun Random.geoUri(): GeoUri {
-        return GeoUri(
-            Coordinate(edgeCaseDouble(-90.0, 90.0), edgeCaseDouble(-180.0, 180.0)),
-            if (nextBoolean()) edgeCaseFloat(-1.0e9f, 1.0e9f) else null,
-            List(edgeCaseInt(0..3)) { text() to text() }.toMap()
+    private fun anyGeoUri() = anyValue {
+        GeoUri(
+            Coordinate(anyDouble(-90.0, 90.0).value, anyDouble(-180.0, 180.0).value),
+            anyOrNull(anyFloat(-1.0e9f, 1.0e9f), nullProbability = 0.5).value,
+            anyMap(anyText(), anyText(), 0..3).value
         )
     }
 
@@ -50,9 +53,15 @@ class GeoUriPropertyTest {
         return abs(a - b) <= max(0.01f, abs(a) * 1.0e-6f)
     }
 
+    // Always starts with "geo:", since other text is rejected right away
+    private fun anyGeoUriText() = anyValue {
+        val tokens = listOf("geo:", "1", "0", ".", "-", ",", ";", "?", "&", "=", "%", "+", "q", "(", ")", " ")
+        "geo:" + anyString(0..15, tokens).value
+    }
+
     @Test
     fun `a geo URI reads back the place and parameters it was written with`() {
-        checkThat(everySample { geoUri() }).satisfies { written ->
+        checkThat(anyGeoUri()).satisfies { written ->
             val read = GeoUri.parse(written.toString())
             read != null &&
                     isSamePlace(written.coordinate, read.coordinate) &&
@@ -63,15 +72,11 @@ class GeoUriPropertyTest {
 
     @Test
     fun `any text can be parsed without failing`() {
-        val tokens = listOf("geo:", "1", "0", ".", "-", ",", ";", "?", "&", "=", "%", "+", "q", "(", ")", " ")
-        checkThat(everySample {
-            "geo:" + List(edgeCaseInt(0..15)) { tokens.random(this) }.joinToString("")
-        }).satisfies { text ->
+        checkThat(anyGeoUriText()).passesChecks { text ->
             val parsed = GeoUri.parse(text)
             // Reading these also parses the query
             parsed?.resolvedCoordinate
             parsed?.label
-            true
         }
     }
 }

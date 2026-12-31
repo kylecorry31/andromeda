@@ -1,11 +1,15 @@
 package com.kylecorry.andromeda.wkt
 
+import com.kylecorry.lynx.Sample
+import com.kylecorry.lynx.anyDouble
+import com.kylecorry.lynx.anyInt
+import com.kylecorry.lynx.anyList
+import com.kylecorry.lynx.anyString
+import com.kylecorry.lynx.anyValue
 import com.kylecorry.lynx.checkThat
-import com.kylecorry.lynx.edgeCaseDouble
-import com.kylecorry.lynx.edgeCaseInt
-import com.kylecorry.lynx.everySample
+import com.kylecorry.lynx.value
+import com.kylecorry.lynx.passesChecks
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 /**
  * Writing and reading the well known text of a coordinate reference system.
@@ -13,44 +17,44 @@ import kotlin.random.Random
  */
 class CRSWellKnownTextPropertyTest {
 
-    private fun Random.letters(length: IntRange): String {
-        return List(edgeCaseInt(length)) { "ABCxyz_".random(this) }.joinToString("")
+    // Names start with a letter
+    private fun anyName() = anyValue {
+        "A" + anyString(0..5, "ABCxyz_".map { it.toString() }).value
     }
 
     // Includes the characters which mean something outside of a string
-    private fun Random.string(): String {
-        return List(edgeCaseInt(0..6)) { listOf("a", " ", "\"", "[", "]", ",", "1", "é").random(this) }
-            .joinToString("")
-    }
+    private fun anyText() = anyString(0..6, listOf("a", " ", "\"", "[", "]", ",", "1", "é"))
 
-    private fun Random.value(depth: Int): WKTValue {
-        return when (nextInt(if (depth < 3) 3 else 2)) {
-            0 -> WKTString(string())
-            1 -> WKTNumber(edgeCaseDouble(-1.0e12, 1.0e12))
-            else -> section(depth + 1)
+    // Adding zero turns negative zero into zero, which is the same number and is written without the sign
+    private fun anyNumber() = anyValue { anyDouble(-1.0e12, 1.0e12).value + 0.0 }
+
+    // Sections are only nested three deep
+    private fun anyWKTValue(depth: Int): Sample<WKTValue, (WKTValue) -> Boolean> = anyValue {
+        when (anyInt(0, if (depth < 3) 2 else 1, favorEdgeCases = false).value) {
+            0 -> WKTString(anyText().value)
+            1 -> WKTNumber(anyNumber().value)
+            else -> anySection(depth + 1).value
         }
     }
 
-    private fun Random.section(depth: Int): WKTSection {
-        // Names start with a letter
-        return WKTSection("A" + letters(0..5), List(edgeCaseInt(0..4)) { value(depth) })
+    private fun anySection(depth: Int): Sample<WKTSection, (WKTSection) -> Boolean> = anyValue {
+        WKTSection(anyName().value, anyList(anyWKTValue(depth), 0..4).value)
     }
+
+    // Made of the parts of well known text, so that it is often nearly valid
+    private fun anyInvalidText() = anyString(0..15, listOf("A", "[", "]", ",", "\"", " ", "\n", "1", ".", "-", "e"))
 
     @Test
     fun `written text reads back unchanged`() {
-        checkThat(everySample { section(depth = 1) }).satisfies { section ->
+        checkThat(anySection(depth = 1)).satisfies { section ->
             CRSWellKnownTextConvert.toWKT(CRSWellKnownTextConvert.fromWKT(section)) == section
         }
     }
 
     @Test
     fun `any text can be parsed without failing`() {
-        val tokens = listOf("A", "[", "]", ",", "\"", " ", "\n", "1", ".", "-", "e")
-        checkThat(everySample {
-            List(edgeCaseInt(0..15)) { tokens.random(this) }.joinToString("")
-        }).satisfies { text ->
+        checkThat(anyInvalidText()).passesChecks { text ->
             CRSWellKnownTextConvert.toWKT(text)
-            true
         }
     }
 }

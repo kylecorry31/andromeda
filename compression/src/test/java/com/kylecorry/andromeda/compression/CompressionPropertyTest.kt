@@ -1,15 +1,18 @@
 package com.kylecorry.andromeda.compression
 
+import com.kylecorry.lynx.anyByte
+import com.kylecorry.lynx.anyInt
+import com.kylecorry.lynx.anyList
+import com.kylecorry.lynx.anyTriple
+import com.kylecorry.lynx.anyValue
 import com.kylecorry.lynx.checkThat
-import com.kylecorry.lynx.edgeCaseInt
-import com.kylecorry.lynx.everySample
+import com.kylecorry.lynx.value
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.FilterInputStream
 import java.io.InputStream
-import kotlin.random.Random
 
 /**
  * Reading numbers and bits from bytes and streams.
@@ -18,8 +21,8 @@ import kotlin.random.Random
  */
 class CompressionPropertyTest {
 
-    private fun Random.bytes(size: IntRange = 0..20): ByteArray {
-        return ByteArray(edgeCaseInt(size)) { edgeCaseInt(-128..127).toByte() }
+    private fun anyBytes(size: IntRange = 0..20) = anyValue {
+        anyList(anyByte(), size).value.toByteArray()
     }
 
     /** A stream which skips and reads at most [limit] bytes per call */
@@ -37,11 +40,26 @@ class CompressionPropertyTest {
 
     private data class Lines(val bytes: ByteArray, val line: Int, val bytesPerLine: Int, val lineCount: Int, val limit: Int)
 
+    // Lines can start and end past the end of the bytes
+    private fun anyLines() = anyValue {
+        Lines(
+            bytes = anyBytes().value,
+            line = anyInt(0, 10).value,
+            bytesPerLine = anyInt(1, 4).value,
+            lineCount = anyInt(1, 3).value,
+            limit = anyInt(1, 8).value
+        )
+    }
+
+    /** A width in bits and values which fit in it */
+    private fun anyPackedValues() = anyValue {
+        val width = anyInt(1, 8).value
+        width to anyList(anyInt(0, (1 shl width) - 1), 1..12).value
+    }
+
     @Test
     fun `a stream gives the requested bytes, or nothing if it ends first`() {
-        checkThat(everySample {
-            Lines(bytes(), edgeCaseInt(0..10), edgeCaseInt(1..4), edgeCaseInt(1..3), edgeCaseInt(1..8))
-        }).satisfies { (bytes, line, bytesPerLine, lineCount, limit) ->
+        checkThat(anyLines()).satisfies { (bytes, line, bytesPerLine, lineCount, limit) ->
             val start = line * bytesPerLine
             val end = start + bytesPerLine * lineCount
             val expected = if (end <= bytes.size) bytes.copyOfRange(start, end).toList() else null
@@ -53,7 +71,7 @@ class CompressionPropertyTest {
     @OptIn(ExperimentalUnsignedTypes::class)
     @Test
     fun `ints and shorts are read in the order they are written`() {
-        checkThat(everySample { edgeCaseInt() }).satisfies { number ->
+        checkThat(anyInt()).satisfies { number ->
             val output = ByteArrayOutputStream()
             DataOutputStream(output).apply {
                 writeInt(number)
@@ -67,8 +85,7 @@ class CompressionPropertyTest {
 
     @Test
     fun `bits are read from where they are asked for`() {
-        checkThat(everySample { Triple(bytes(0..8), edgeCaseInt(1..32), edgeCaseInt(0..70)) }).satisfies {
-                (bytes, count, offset) ->
+        checkThat(anyTriple(anyBytes(0..8), anyInt(1, 32), anyInt(0, 70))).satisfies { bytes, count, offset ->
             val expected = if (offset + count <= bytes.size * 8) {
                 bits(bytes).substring(offset, offset + count).toLong(2).toInt()
             } else {
@@ -81,10 +98,7 @@ class CompressionPropertyTest {
 
     @Test
     fun `values packed into fewer than eight bits read back`() {
-        checkThat(everySample {
-            val width = edgeCaseInt(1..8)
-            width to List(edgeCaseInt(1..12)) { edgeCaseInt(0 until (1 shl width)) }
-        }).satisfies { (width, values) ->
+        checkThat(anyPackedValues()).satisfies { (width, values) ->
             val packed = values.joinToString("") { it.toString(2).padStart(width, '0') }
             val bytes = packed.chunked(8).map { it.padEnd(8, '0').toInt(2).toByte() }.toByteArray()
             values.indices.all { CompressionUtils.getByte(bytes.inputStream(), it, width) == values[it].toByte() }

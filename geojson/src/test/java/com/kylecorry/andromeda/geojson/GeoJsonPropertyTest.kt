@@ -1,13 +1,20 @@
 package com.kylecorry.andromeda.geojson
 
 import com.google.gson.JsonParser
+import com.kylecorry.lynx.Sample
+import com.kylecorry.lynx.anyBoolean
+import com.kylecorry.lynx.anyDouble
+import com.kylecorry.lynx.anyInt
+import com.kylecorry.lynx.anyList
+import com.kylecorry.lynx.anyLong
+import com.kylecorry.lynx.anyMap
+import com.kylecorry.lynx.anyOrNull
+import com.kylecorry.lynx.anyString
+import com.kylecorry.lynx.anyValue
+import com.kylecorry.lynx.anyWeighted
 import com.kylecorry.lynx.checkThat
-import com.kylecorry.lynx.edgeCaseDouble
-import com.kylecorry.lynx.edgeCaseInt
-import com.kylecorry.lynx.edgeCaseLong
-import com.kylecorry.lynx.everySample
+import com.kylecorry.lynx.value
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 /**
  * Writing GeoJSON and reading it back.
@@ -16,73 +23,92 @@ import kotlin.random.Random
  */
 class GeoJsonPropertyTest {
 
-    private fun <T> Random.optional(generate: Random.() -> T): T? = if (nextBoolean()) generate() else null
+    private fun <T> anyOptional(sample: Sample<T, *>) = anyOrNull(sample, nullProbability = 0.5)
 
-    private fun <T> Random.list(generate: Random.() -> T): List<T> = List(edgeCaseInt(0..3)) { generate() }
+    private fun anyNumber() = anyDouble(-1.0e12, 1.0e12)
 
-    private fun Random.number() = edgeCaseDouble(-1.0e12, 1.0e12)
+    private fun anyText() = anyString(0..5, listOf("a", " ", "\"", "\\", "<", "\n", "é", "\u2028"))
 
-    private fun Random.text(): String {
-        return List(edgeCaseInt(0..5)) { listOf("a", " ", "\"", "\\", "<", "\n", "é", "\u2028").random(this) }
-            .joinToString("")
+    private fun anyPosition() = anyValue {
+        GeoJsonPosition(anyNumber().value, anyNumber().value, anyOptional(anyNumber()).value)
     }
 
-    private fun Random.position() = GeoJsonPosition(number(), number(), optional { number() })
+    private fun anyPositions() = anyList(anyPosition(), 0..3)
+
+    private fun anyRings() = anyList(anyPositions(), 0..3)
 
     // A box has both altitudes or neither
-    private fun Random.box(): GeoJsonBoundingBox {
-        val hasAltitude = nextBoolean()
-        return GeoJsonBoundingBox(
-            number(), number(), number(), number(),
-            if (hasAltitude) number() else null,
-            if (hasAltitude) number() else null
+    private fun anyBox() = anyValue {
+        val hasAltitude = anyBoolean().value
+        GeoJsonBoundingBox(
+            anyNumber().value, anyNumber().value, anyNumber().value, anyNumber().value,
+            if (hasAltitude) anyNumber().value else null,
+            if (hasAltitude) anyNumber().value else null
         )
     }
 
-    // Whole numbers are read as longs and others as doubles, so those are the types generated
-    private fun Random.property(depth: Int): Any? {
-        return when (nextInt(if (depth < 2) 7 else 5)) {
+    // Whole numbers are read as longs and others as doubles, so those are the types generated. Lists and
+    // objects are only nested two deep
+    private fun anyProperty(depth: Int): Sample<Any?, (Any?) -> Boolean> = anyValue {
+        when (anyInt(0, if (depth < 2) 6 else 4, favorEdgeCases = false).value) {
             0 -> null
-            1 -> edgeCaseLong()
-            2 -> number()
-            3 -> text()
-            4 -> nextBoolean()
-            5 -> list { property(depth + 1) }
-            else -> properties(depth + 1)
+            1 -> anyLong().value
+            2 -> anyNumber().value
+            3 -> anyText().value
+            4 -> anyBoolean().value
+            5 -> anyList(anyProperty(depth + 1), 0..3).value
+            else -> anyProperties(depth + 1).value
         }
     }
 
-    private fun Random.properties(depth: Int): Map<String, Any?> = list { text() to property(depth) }.toMap()
+    private fun anyProperties(depth: Int) = anyValue {
+        anyMap(anyText(), anyProperty(depth), 0..3).value
+    }
 
-    private fun Random.geometry(depth: Int): GeoJsonGeometry {
-        val box = optional { box() }
-        return when (nextInt(if (depth < 2) 7 else 6)) {
-            0 -> GeoJsonPoint(position(), box)
-            1 -> GeoJsonMultiPoint(list { position() }, box)
-            2 -> GeoJsonLineString(list { position() }, box)
-            3 -> GeoJsonMultiLineString(list { list { position() } }, box)
-            4 -> GeoJsonPolygon(list { list { position() } }, box)
-            5 -> GeoJsonMultiPolygon(list { list { list { position() } } }, box)
-            else -> GeoJsonGeometryCollection(list { geometry(depth + 1) }, box)
+    // Collections are only nested in one other collection
+    private fun anyGeometry(depth: Int): Sample<GeoJsonGeometry, (GeoJsonGeometry) -> Boolean> = anyValue {
+        val box = anyOptional(anyBox()).value
+        when (anyInt(0, if (depth < 2) 6 else 5, favorEdgeCases = false).value) {
+            0 -> GeoJsonPoint(anyPosition().value, box)
+            1 -> GeoJsonMultiPoint(anyPositions().value, box)
+            2 -> GeoJsonLineString(anyPositions().value, box)
+            3 -> GeoJsonMultiLineString(anyRings().value, box)
+            4 -> GeoJsonPolygon(anyRings().value, box)
+            5 -> GeoJsonMultiPolygon(anyList(anyRings(), 0..3).value, box)
+            else -> GeoJsonGeometryCollection(anyList(anyGeometry(depth + 1), 0..3).value, box)
         }
     }
 
-    private fun Random.feature(): GeoJsonFeature {
-        val id = optional<Any> { if (nextBoolean()) edgeCaseLong() else text() }
-        return GeoJsonFeature(id, optional { geometry(1) }, optional { properties(0) }, optional { box() })
+    // Unlike anyBox, this can have only one of the altitudes
+    private fun anyBoxWithAnyAltitudes() = anyValue {
+        GeoJsonBoundingBox(
+            anyNumber().value, anyNumber().value, anyNumber().value, anyNumber().value,
+            anyOptional(anyNumber()).value, anyOptional(anyNumber()).value
+        )
     }
 
-    private fun Random.geoJson(): GeoJsonObject {
-        return when (nextInt(3)) {
-            0 -> feature()
-            1 -> GeoJsonFeatureCollection(list { feature() }, optional { box() })
-            else -> geometry(1)
-        }
+    private fun anyId() = anyWeighted<Any>(1 to anyText(), 1 to anyLong())
+
+    private fun anyFeature() = anyValue {
+        GeoJsonFeature(
+            anyOptional(anyId()).value,
+            anyOptional(anyGeometry(1)).value,
+            anyOptional(anyProperties(0)).value,
+            anyOptional(anyBox()).value
+        )
     }
+
+    private fun anyGeoJson() = anyWeighted<GeoJsonObject>(
+        1 to anyFeature(),
+        1 to anyValue {
+            GeoJsonFeatureCollection(anyList(anyFeature(), 0..3).value, anyOptional(anyBox()).value)
+        },
+        1 to anyGeometry(1)
+    )
 
     @Test
     fun `a written object reads back unchanged`() {
-        checkThat(everySample { geoJson() }).satisfies { geoJson ->
+        checkThat(anyGeoJson()).satisfies { geoJson ->
             GeoJsonConvert.fromJson(GeoJsonConvert.toJson(geoJson).byteInputStream()) == geoJson
         }
     }
@@ -90,7 +116,7 @@ class GeoJsonPropertyTest {
     // RFC 7946 section 3.2 requires both, even when they are null
     @Test
     fun `a written feature always has a geometry and properties`() {
-        checkThat(everySample { feature() }).satisfies { feature ->
+        checkThat(anyFeature()).satisfies { feature ->
             val json = JsonParser.parseString(GeoJsonConvert.toJson(feature)).asJsonObject
             json.has("geometry") && json.has("properties")
         }
@@ -99,9 +125,7 @@ class GeoJsonPropertyTest {
     // RFC 7946 section 5: a minimum and maximum for each dimension
     @Test
     fun `a written bounding box has four or six numbers`() {
-        checkThat(everySample {
-            GeoJsonBoundingBox(number(), number(), number(), number(), optional { number() }, optional { number() })
-        }).satisfies { box ->
+        checkThat(anyBoxWithAnyAltitudes()).satisfies { box ->
             val json = JsonParser.parseString(GeoJsonConvert.toJson(GeoJsonPoint(null, box))).asJsonObject
             json.getAsJsonArray("bbox").size() in listOf(4, 6)
         }
