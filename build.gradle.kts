@@ -24,6 +24,16 @@ subprojects {
     version = versionName
     group = libraryGroup
 
+    tasks.withType<Test>().configureEach {
+        // WHY: Tests run in their own process, so lynx can't see the Gradle system properties otherwise
+        listOf("lynx.seed", "lynx.iterations.multiplier").forEach { name ->
+            providers.systemProperty(name).orNull?.let { systemProperty(name, it) }
+        }
+        testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        // WHY: Modules without property tests would otherwise fail a run filtered to them
+        filter.isFailOnNoMatchingTests = false
+    }
+
     extensions.configure<LibraryExtension> {
         publishing {
             singleVariant("release") {
