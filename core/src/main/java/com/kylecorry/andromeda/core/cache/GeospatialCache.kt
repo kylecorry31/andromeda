@@ -94,7 +94,8 @@ class GeospatialCache<T>(
     suspend fun getOrPut(location: Coordinate, lookup: suspend () -> T): T {
         return mutex.withLock {
             val key = getKeyLocation(location) ?: location
-            if (values.containsKey(key)) {
+            // WHY: The exact location may still hold an expired value
+            if (values.containsKey(key) && !isExpired(key)) {
                 lastAccessed[key] = timeProvider()
                 return@withLock values[key]!!
             }

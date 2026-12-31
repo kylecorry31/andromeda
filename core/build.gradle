@@ -50,4 +50,7 @@ dependencies {
     androidTestImplementation libs.androidx.junit
     testRuntimeOnly libs.junit.jupiter.engine
     androidTestImplementation libs.androidx.espresso.core
+    testImplementation libs.lynx
+    testImplementation libs.robolectric
+    testRuntimeOnly libs.junit.vintage.engine
 }
