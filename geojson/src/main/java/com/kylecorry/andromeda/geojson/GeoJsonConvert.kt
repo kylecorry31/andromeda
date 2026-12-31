@@ -1,5 +1,6 @@
 package com.kylecorry.andromeda.geojson
 
+import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonDeserializationContext
@@ -10,8 +11,11 @@ import com.google.gson.JsonParseException
 import com.google.gson.JsonSerializationContext
 import com.google.gson.JsonSerializer
 import com.google.gson.ToNumberPolicy
+import com.google.gson.TypeAdapter
+import com.google.gson.TypeAdapterFactory
 import com.google.gson.reflect.TypeToken
-import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonWriter
 import java.io.InputStream
 import java.io.OutputStream
 import java.lang.reflect.Type
@@ -25,7 +29,7 @@ object GeoJsonConvert {
         .registerTypeAdapter(GeoJsonGeometry::class.java, GeoJsonObjectAdapter())
         .registerTypeAdapter(GeoJsonPosition::class.java, GeoJsonPositionAdapter())
         .registerTypeAdapter(GeoJsonBoundingBox::class.java, GeoJsonBoundingBoxAdapter())
-        .registerTypeAdapter(GeoJsonFeature::class.java, GeoJsonFeatureSerializer())
+        .registerTypeAdapterFactory(GeoJsonFeatureAdapterFactory())
         .setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE)
         .create()
 
@@ -110,28 +114,74 @@ object GeoJsonConvert {
         }
     }
 
-    private class GeoJsonFeatureSerializer : JsonSerializer<GeoJsonFeature> {
-        override fun serialize(
-            src: GeoJsonFeature,
-            typeOfSrc: Type,
-            context: JsonSerializationContext
-        ): JsonElement {
-            val obj = JsonObject()
-            obj.addProperty(FIELD_TYPE, GeoJsonFeature.TYPE)
+    private class GeoJsonFeatureAdapterFactory : TypeAdapterFactory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T> create(gson: Gson, type: TypeToken<T>): TypeAdapter<T>? {
+            if (type.rawType != GeoJsonFeature::class.java) {
+                return null
+            }
+            val reader = gson.getDelegateAdapter(this, TypeToken.get(GeoJsonFeature::class.java))
+            return GeoJsonFeatureAdapter(gson, reader) as TypeAdapter<T>
+        }
+    }
 
-            if (src.boundingBox != null) {
-                obj.add(GeoJsonFeature.FIELD_BBOX, context.serialize(src.boundingBox))
+    private class GeoJsonFeatureAdapter(
+        private val gson: Gson,
+        private val reader: TypeAdapter<GeoJsonFeature>
+    ) : TypeAdapter<GeoJsonFeature>() {
+
+        override fun read(input: JsonReader): GeoJsonFeature? {
+            return reader.read(input)
+        }
+
+        override fun write(out: JsonWriter, value: GeoJsonFeature?) {
+            if (value == null) {
+                out.nullValue()
+                return
             }
 
-            if (src.id != null) {
-                obj.add(GeoJsonFeature.FIELD_ID, context.serialize(src.id))
+            out.beginObject()
+            out.name(FIELD_TYPE).value(GeoJsonFeature.TYPE)
+
+            value.boundingBox?.let {
+                out.name(GeoJsonFeature.FIELD_BBOX)
+                gson.toJson(it, GeoJsonBoundingBox::class.java, out)
+            }
+
+            value.id?.let {
+                out.name(GeoJsonFeature.FIELD_ID)
+                gson.toJson(it, it.javaClass, out)
             }
 
             // Always add these fields even if null
-            obj.add(GeoJsonFeature.FIELD_GEOMETRY, context.serialize(src.geometry))
-            obj.add(GeoJsonFeature.FIELD_PROPERTIES, context.serialize(src.properties))
+            out.name(GeoJsonFeature.FIELD_GEOMETRY)
+            if (value.geometry == null) {
+                writeNull(out)
+            } else {
+                gson.toJson(value.geometry, value.geometry.javaClass, out)
+            }
 
-            return obj
+            out.name(GeoJsonFeature.FIELD_PROPERTIES)
+            if (value.properties == null) {
+                writeNull(out)
+            } else {
+                // WHY: Gson.toJson would turn null writing back off, so the adapter is used directly
+                val adapter = gson.getAdapter(object : TypeToken<Map<String, Any?>>() {})
+                writeWithNulls(out) { adapter.write(out, value.properties) }
+            }
+
+            out.endObject()
+        }
+
+        private fun writeNull(out: JsonWriter) {
+            writeWithNulls(out) { out.nullValue() }
+        }
+
+        private fun writeWithNulls(out: JsonWriter, write: () -> Unit) {
+            val serializeNulls = out.serializeNulls
+            out.serializeNulls = true
+            write()
+            out.serializeNulls = serializeNulls
         }
     }
 
@@ -189,12 +239,14 @@ object GeoJsonConvert {
             val array = JsonArray()
             array.add(src.west)
             array.add(src.south)
-            if (src.minZ != null){
+            // WHY: GeoJSON boxes have an altitude range or no altitude at all
+            val hasAltitude = src.minZ != null && src.maxZ != null
+            if (hasAltitude) {
                 array.add(src.minZ)
             }
             array.add(src.east)
             array.add(src.north)
-            if (src.maxZ != null) {
+            if (hasAltitude) {
                 array.add(src.maxZ)
             }
             return array
