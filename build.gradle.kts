@@ -1,6 +1,6 @@
 import com.android.build.api.dsl.LibraryExtension
 
-val versionName = "26.0.5"
+val versionName = "26.1.0"
 val libraryGroup = "com.kylecorry.andromeda"
 
 buildscript {
