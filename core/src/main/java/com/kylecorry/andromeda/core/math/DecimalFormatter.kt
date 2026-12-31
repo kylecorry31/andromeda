@@ -20,6 +20,17 @@ object DecimalFormatter {
         }
     }
 
+    /**
+     * Like [toPlainString] for doubles, with only as many digits as a float holds
+     */
+    fun toPlainString(number: Float): String {
+        return if (number.isFinite()) {
+            number.toString().toBigDecimal().toPlainString()
+        } else {
+            number.toString()
+        }
+    }
+
     fun format(number: Number, decimalPlaces: Int, strict: Boolean = true): String {
         if (number.toDouble().isNaN() || number.toDouble().isInfinite()){
             return "-"

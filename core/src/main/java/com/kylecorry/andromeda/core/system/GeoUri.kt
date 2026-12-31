@@ -57,7 +57,10 @@ data class GeoUri(
     override fun toString(): String {
         val base = listOf(coordinate.latitude, coordinate.longitude)
             .joinToString(",", "geo:") { DecimalFormatter.toPlainString(it.roundPlaces(6)) }
-        val elevation = if (altitude != null) ",${altitude.roundPlaces(2)}" else ""
+        val elevation = altitude
+            ?.takeIf { it.isFinite() }
+            ?.let { "," + DecimalFormatter.toPlainString(it.roundPlaces(2)) }
+            .orEmpty()
         val query = if (queryParameters.isEmpty()) {
             ""
         } else {
