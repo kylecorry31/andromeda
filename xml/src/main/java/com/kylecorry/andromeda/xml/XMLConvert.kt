@@ -68,11 +68,13 @@ object XMLConvert {
             attributes[parser.getAttributeName(i)] = parser.getAttributeValue(i)
         }
         var text: String? = null
+        var whitespace: String? = null
         val children = mutableListOf<XMLNode>()
         while (parser.next() != XmlPullParser.END_DOCUMENT) {
             if (parser.eventType == XmlPullParser.TEXT) {
                 text = parser.text
                 if (text.isNullOrBlank()) {
+                    whitespace = text
                     text = null
                 }
             }
@@ -80,13 +82,14 @@ object XMLConvert {
                 children.add(getXMLTree(parser, parser.name))
             }
         }
-        return XMLNode(root, attributes, text, children)
+        return XMLNode(root, attributes, getText(text, whitespace, children), children)
     }
 
 
     private fun getXMLTree(parser: XmlPullParser, tag: String): XMLNode {
         val children = mutableListOf<XMLNode>()
         var text: String? = null
+        var whitespace: String? = null
         var attributes = mutableMapOf<String, String>()
         for (i in 0 until parser.attributeCount) {
             attributes[parser.getAttributeName(i)] = parser.getAttributeValue(i)
@@ -95,6 +98,7 @@ object XMLConvert {
             if (parser.eventType == XmlPullParser.TEXT) {
                 text = parser.text
                 if (text.isNullOrBlank()) {
+                    whitespace = text
                     text = null
                 }
             }
@@ -102,7 +106,12 @@ object XMLConvert {
                 children.add(getXMLTree(parser, parser.name))
             }
         }
-        return XMLNode(tag, attributes, text, children)
+        return XMLNode(tag, attributes, getText(text, whitespace, children), children)
+    }
+
+    // Whitespace around child elements is formatting, but in an element without them it is the value
+    private fun getText(text: String?, whitespace: String?, children: List<XMLNode>): String? {
+        return text ?: whitespace?.takeIf { children.isEmpty() }
     }
 
 }

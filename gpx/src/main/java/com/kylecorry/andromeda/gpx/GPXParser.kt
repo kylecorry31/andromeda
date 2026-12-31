@@ -39,7 +39,7 @@ object GPXParser {
         val gpx = XMLNode(
             "gpx", mapOf(
                 "version" to "1.1",
-                "creator" to creator,
+                "creator" to encode(creator),
                 "xmlns:xsi" to "http://www.w3.org/2001/XMLSchema-instance",
                 "xmlns" to "http://www.topografix.com/GPX/1/1",
                 "xmlns:trailsense" to "https://kylecorry.com/Trail-Sense",
@@ -203,34 +203,47 @@ object GPXParser {
         )
     }
 
+    private fun encode(text: String): String {
+        // WHY: A file with a character which XML can't hold can't be read at all
+        val supported = StringBuilder()
+        text.codePoints().filter { isSupportedByXML(it) }.forEach { supported.appendCodePoint(it) }
+        // WHY: XML parsers turn a carriage return into a line feed unless it is escaped
+        return supported.toString().htmlEncode().replace("\r", "&#13;")
+    }
+
+    private fun isSupportedByXML(codePoint: Int): Boolean {
+        return codePoint == '\t'.code || codePoint == '\n'.code || codePoint == '\r'.code ||
+                codePoint in 0x20..0xD7FF || codePoint in 0xE000..0xFFFD || codePoint >= 0x10000
+    }
+
     private fun toXML(waypoint: GPXWaypoint, tag: String): XMLNode {
         val children = mutableListOf<XMLNode>()
         if (waypoint.elevation != null) {
-            children.add(XMLNode.text("ele", waypoint.elevation.toString()))
+            children.add(XMLNode.text("ele", DecimalFormatter.toPlainString(waypoint.elevation)))
         }
         if (waypoint.time != null) {
             children.add(XMLNode.text("time", waypoint.time.toString()))
         }
         if (waypoint.name != null) {
-            children.add(XMLNode.text("name", waypoint.name.htmlEncode()))
+            children.add(XMLNode.text("name", encode(waypoint.name)))
         }
         if (waypoint.type != null) {
-            children.add(XMLNode.text("type", waypoint.type.htmlEncode()))
+            children.add(XMLNode.text("type", encode(waypoint.type)))
         }
         if (waypoint.description != null) {
-            children.add(XMLNode.text("desc", waypoint.description.htmlEncode()))
+            children.add(XMLNode.text("desc", encode(waypoint.description)))
         }
         if (waypoint.comment != null) {
-            children.add(XMLNode.text("cmt", waypoint.comment.htmlEncode()))
+            children.add(XMLNode.text("cmt", encode(waypoint.comment)))
         }
         if (waypoint.symbol != null) {
-            children.add(XMLNode.text("sym", waypoint.symbol.htmlEncode()))
+            children.add(XMLNode.text("sym", encode(waypoint.symbol)))
         }
 
         val extensions = mutableListOf<XMLNode>()
 
         if (waypoint.group != null) {
-            extensions.add(XMLNode.text("trailsense:group", waypoint.group.htmlEncode()))
+            extensions.add(XMLNode.text("trailsense:group", encode(waypoint.group)))
         }
 
         if (waypoint.color != null) {
@@ -252,15 +265,15 @@ object GPXParser {
     private fun toXML(track: GPXTrack): XMLNode {
         val children = mutableListOf<XMLNode>()
         if (track.name != null) {
-            children.add(XMLNode.text("name", track.name.htmlEncode()))
+            children.add(XMLNode.text("name", encode(track.name)))
         }
 
         if (track.description != null) {
-            children.add(XMLNode.text("desc", track.description.htmlEncode()))
+            children.add(XMLNode.text("desc", encode(track.description)))
         }
 
         if (track.comment != null) {
-            children.add(XMLNode.text("cmt", track.comment.htmlEncode()))
+            children.add(XMLNode.text("cmt", encode(track.comment)))
         }
 
         if (track.id != null) {
@@ -268,13 +281,13 @@ object GPXParser {
         }
 
         if (track.type != null) {
-            children.add(XMLNode.text("type", track.type.htmlEncode()))
+            children.add(XMLNode.text("type", encode(track.type)))
         }
 
         val extensions = mutableListOf<XMLNode>()
 
         if (track.group != null) {
-            extensions.add(XMLNode.text("trailsense:group", track.group.htmlEncode()))
+            extensions.add(XMLNode.text("trailsense:group", encode(track.group)))
         }
 
         if (track.color != null) {
@@ -282,7 +295,7 @@ object GPXParser {
         }
 
         if (track.lineStyle != null) {
-            extensions.add(XMLNode.text("trailsense:lineStyle", track.lineStyle))
+            extensions.add(XMLNode.text("trailsense:lineStyle", encode(track.lineStyle)))
         }
 
         if (extensions.isNotEmpty()) {
@@ -308,15 +321,15 @@ object GPXParser {
     private fun toXML(route: GPXRoute): XMLNode {
         val children = mutableListOf<XMLNode>()
         if (route.name != null) {
-            children.add(XMLNode.text("name", route.name.htmlEncode()))
+            children.add(XMLNode.text("name", encode(route.name)))
         }
 
         if (route.comment != null) {
-            children.add(XMLNode.text("cmt", route.comment.htmlEncode()))
+            children.add(XMLNode.text("cmt", encode(route.comment)))
         }
 
         if (route.description != null) {
-            children.add(XMLNode.text("desc", route.description.htmlEncode()))
+            children.add(XMLNode.text("desc", encode(route.description)))
         }
 
         if (route.number != null) {
@@ -324,11 +337,11 @@ object GPXParser {
         }
 
         if (route.type != null) {
-            children.add(XMLNode.text("type", route.type.htmlEncode()))
+            children.add(XMLNode.text("type", encode(route.type)))
         }
 
         if (route.source != null) {
-            children.add(XMLNode.text("src", route.source.htmlEncode()))
+            children.add(XMLNode.text("src", encode(route.source)))
         }
 
         for (point in route.points) {
