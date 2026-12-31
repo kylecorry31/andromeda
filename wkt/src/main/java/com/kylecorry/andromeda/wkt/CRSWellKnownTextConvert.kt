@@ -75,9 +75,18 @@ object CRSWellKnownTextConvert {
 
     // Assumes it starts on a "
     private fun readNextString(text: String): Pair<WKTValue, String> {
-        val nextIdx = text.indexOf('"', 1)
-        if (nextIdx != -1) {
-            return WKTString(text.substring(1, nextIdx)) to text.substring(nextIdx + 1)
+        val value = StringBuilder()
+        var index = 1
+        while (index < text.length) {
+            if (text[index] == '"') {
+                // WHY: WKT writes a quote inside of a string as two quotes
+                if (text.getOrNull(index + 1) != '"') {
+                    return WKTString(value.toString()) to text.substring(index + 1)
+                }
+                index++
+            }
+            value.append(text[index])
+            index++
         }
         return WKTString("") to text.substring(1)
     }
@@ -88,7 +97,7 @@ object CRSWellKnownTextConvert {
     }
 
     private fun fromWKTString(wkt: WKTString): String {
-        return "\"${wkt.value}\""
+        return "\"${wkt.value.replace("\"", "\"\"")}\""
     }
 
     private fun fromWKTNumber(wkt: WKTNumber): String {
