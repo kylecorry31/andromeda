@@ -227,19 +227,57 @@ sealed interface PDFValue {
         }
     }
 
-    class PDFString(val value: String) : PDFValue {
+    /**
+     * @param value the text between the delimiters, as it appears in a file
+     * @param isHex true if the string is written in hexadecimal, such as <48656C6C6F>
+     */
+    class PDFString(val value: String, val isHex: Boolean = false) : PDFValue {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is PDFString) return false
-            return value == other.value
+            return value == other.value && isHex == other.isHex
         }
 
         override fun hashCode(): Int {
-            return value.hashCode()
+            return 31 * value.hashCode() + isHex.hashCode()
         }
 
         override fun toString(): String {
-            return "($value)"
+            // Text which isn't hexadecimal can only be written as a literal string
+            return if (isHex && value.all { it.isHexDigit() || it.isWhitespace() }) {
+                "<$value>"
+            } else {
+                "(${escapeUnbalanced(value)})"
+            }
+        }
+
+        private fun Char.isHexDigit(): Boolean {
+            return this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+        }
+
+        /**
+         * [value] is kept as it appears in a file, so only what would end the string early or keep it
+         * open is escaped
+         */
+        private fun escapeUnbalanced(text: String): String {
+            val unbalanced = mutableSetOf<Int>()
+            val open = mutableListOf<Int>()
+            var index = 0
+            while (index < text.length) {
+                when (text[index]) {
+                    '\\' -> if (index == text.lastIndex) unbalanced.add(index) else index++
+                    '(' -> open.add(index)
+                    ')' -> if (open.removeLastOrNull() == null) unbalanced.add(index)
+                }
+                index++
+            }
+            unbalanced.addAll(open)
+            return buildString {
+                text.forEachIndexed { i, char ->
+                    if (i in unbalanced) append('\\')
+                    append(char)
+                }
+            }
         }
     }
 
@@ -255,7 +293,13 @@ sealed interface PDFValue {
         }
 
         override fun toString(): String {
-            return value.toString()
+            // WHY: PDF numbers can't have an exponent
+            val isDecimal = value is Double || value is Float
+            return if (isDecimal && value.toDouble().isFinite()) {
+                value.toString().toBigDecimal().toPlainString()
+            } else {
+                value.toString()
+            }
         }
     }
 
