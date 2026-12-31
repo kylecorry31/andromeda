@@ -1,6 +1,7 @@
 package com.kylecorry.andromeda.core.cache
 
-import com.kylecorry.lynx.edgeInt
+import com.kylecorry.lynx.checkThat
+import com.kylecorry.lynx.edgeCaseInt
 import com.kylecorry.lynx.system
 import com.kylecorry.sol.units.Coordinate
 import com.kylecorry.sol.units.Distance
@@ -51,18 +52,18 @@ class GeospatialCachePropertyTest {
     // About 4 meters apart
     private fun location(point: Int) = Coordinate(point * 0.000036, 0.0)
 
-    private fun Random.point() = edgeInt(0 until POINTS)
+    private fun Random.point() = edgeCaseInt(0 until POINTS)
 
     private fun Random.operation(): Operation {
         return when (nextInt(12)) {
             0, 1, 2 -> Operation.Put(point())
-            3 -> Operation.PutAll(List(edgeInt(1..3)) { point() })
+            3 -> Operation.PutAll(List(edgeCaseInt(1..3)) { point() })
             4 -> Operation.Get(point())
-            5 -> Operation.GetAll(List(edgeInt(1..3)) { point() })
+            5 -> Operation.GetAll(List(edgeCaseInt(1..3)) { point() })
             6, 7 -> Operation.GetOrPut(point())
             8 -> Operation.Invalidate(point())
             9 -> Operation.InvalidateAll
-            else -> Operation.Wait(edgeInt(1..DURATION.toInt() * 2))
+            else -> Operation.Wait(edgeCaseInt(1..DURATION.toInt() * 2))
         }
     }
 
@@ -109,9 +110,9 @@ class GeospatialCachePropertyTest {
     private fun checkAfterEveryOperation(isValid: (History, Operation, Map<Int, Int>) -> Boolean) {
         for (strategy in GeospatialCache.RemovalStrategy.entries) {
             for (size in 1..4) {
-                system { History(size, strategy) }
-                    .forRandomSequences(iterations = 25, of = { operation() })
-                    .holds { history, operation ->
+                checkThat(system { History(size, strategy) })
+                    .underRandomOperations(iterations = 25) { operation() }
+                    .satisfies { history, operation ->
                         val returned = history.apply(operation)
                         isValid(history, operation, returned)
                     }

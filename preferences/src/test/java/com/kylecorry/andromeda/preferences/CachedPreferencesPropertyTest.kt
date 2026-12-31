@@ -1,7 +1,8 @@
 package com.kylecorry.andromeda.preferences
 
-import com.kylecorry.lynx.edgeInt
-import com.kylecorry.lynx.edgeLong
+import com.kylecorry.lynx.checkThat
+import com.kylecorry.lynx.edgeCaseInt
+import com.kylecorry.lynx.edgeCaseLong
 import com.kylecorry.lynx.system
 import com.kylecorry.luna.topics.generic.Topic
 import com.kylecorry.sol.units.Coordinate
@@ -33,17 +34,17 @@ class CachedPreferencesPropertyTest {
 
     private fun Random.value(key: Key): Any {
         return when (key) {
-            Key.Int -> edgeInt()
+            Key.Int -> edgeCaseInt()
             Key.Boolean -> nextBoolean()
             Key.String -> listOf("", "a", "b").random(this)
-            Key.Float -> edgeInt(-100..100) / 4f
-            Key.Double -> edgeInt(-100..100) / 4.0
-            Key.Long -> edgeLong()
+            Key.Float -> edgeCaseInt(-100..100) / 4f
+            Key.Double -> edgeCaseInt(-100..100) / 4.0
+            Key.Long -> edgeCaseLong()
             // Nanoseconds, which are more precise than what is stored
-            Key.Instant -> Instant.ofEpochSecond(edgeLong(0L..2_000_000_000), edgeLong(0L..999_999_999))
-            Key.Duration -> Duration.ofSeconds(edgeLong(0L..1_000_000), edgeLong(0L..999_999_999))
-            Key.Date -> LocalDate.ofEpochDay(edgeLong(0L..30_000))
-            Key.Coordinate -> Coordinate(edgeInt(-90..90).toDouble(), edgeInt(-179..179).toDouble())
+            Key.Instant -> Instant.ofEpochSecond(edgeCaseLong(0L..2_000_000_000), edgeCaseLong(0L..999_999_999))
+            Key.Duration -> Duration.ofSeconds(edgeCaseLong(0L..1_000_000), edgeCaseLong(0L..999_999_999))
+            Key.Date -> LocalDate.ofEpochDay(edgeCaseLong(0L..30_000))
+            Key.Coordinate -> Coordinate(edgeCaseInt(-90..90).toDouble(), edgeCaseInt(-179..179).toDouble())
         }
     }
 
@@ -71,7 +72,7 @@ class CachedPreferencesPropertyTest {
             0, 1 -> Operation.Put(key, value(key), isExternal = false)
             2 -> Operation.Put(key, value(key), isExternal = true)
             3 -> Operation.Remove(key, isExternal = nextBoolean())
-            4 -> Operation.PutAll(List(edgeInt(0..4)) { preference(Key.entries.random(this)) }, nextBoolean())
+            4 -> Operation.PutAll(List(edgeCaseInt(0..4)) { preference(Key.entries.random(this)) }, nextBoolean())
             5 -> Operation.Clear
             else -> Operation.Read(key)
         }
@@ -154,9 +155,10 @@ class CachedPreferencesPropertyTest {
 
     @Test
     fun `reads through the cache match the preferences`() {
-        system { Cached() }
+        checkThat(system { Cached() })
             .behavesLike { InMemoryPreferences() }
-            .forRandomSequences(iterations = 300, of = { operation() }) { expected, actual, operation ->
+            .underRandomOperations(iterations = 300) { operation() }
+            .whenApplying { expected, actual, operation ->
                 apply(operation, expected, actual)
             }
     }

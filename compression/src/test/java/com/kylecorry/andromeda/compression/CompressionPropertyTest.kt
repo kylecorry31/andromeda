@@ -1,7 +1,8 @@
 package com.kylecorry.andromeda.compression
 
-import com.kylecorry.lynx.edgeInt
-import com.kylecorry.lynx.forRandom
+import com.kylecorry.lynx.checkThat
+import com.kylecorry.lynx.edgeCaseInt
+import com.kylecorry.lynx.everySample
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -18,7 +19,7 @@ import kotlin.random.Random
 class CompressionPropertyTest {
 
     private fun Random.bytes(size: IntRange = 0..20): ByteArray {
-        return ByteArray(edgeInt(size)) { edgeInt(-128..127).toByte() }
+        return ByteArray(edgeCaseInt(size)) { edgeCaseInt(-128..127).toByte() }
     }
 
     /** A stream which skips and reads at most [limit] bytes per call */
@@ -38,9 +39,9 @@ class CompressionPropertyTest {
 
     @Test
     fun `a stream gives the requested bytes, or nothing if it ends first`() {
-        forRandom(500) {
-            Lines(bytes(), edgeInt(0..10), edgeInt(1..4), edgeInt(1..3), edgeInt(1..8))
-        }.holds { (bytes, line, bytesPerLine, lineCount, limit) ->
+        checkThat(everySample(500) {
+            Lines(bytes(), edgeCaseInt(0..10), edgeCaseInt(1..4), edgeCaseInt(1..3), edgeCaseInt(1..8))
+        }).satisfies { (bytes, line, bytesPerLine, lineCount, limit) ->
             val start = line * bytesPerLine
             val end = start + bytesPerLine * lineCount
             val expected = if (end <= bytes.size) bytes.copyOfRange(start, end).toList() else null
@@ -52,7 +53,7 @@ class CompressionPropertyTest {
     @OptIn(ExperimentalUnsignedTypes::class)
     @Test
     fun `ints and shorts are read in the order they are written`() {
-        forRandom(300) { edgeInt() }.holds { number ->
+        checkThat(everySample(300) { edgeCaseInt() }).satisfies { number ->
             val output = ByteArrayOutputStream()
             DataOutputStream(output).apply {
                 writeInt(number)
@@ -66,7 +67,7 @@ class CompressionPropertyTest {
 
     @Test
     fun `bits are read from where they are asked for`() {
-        forRandom(500) { Triple(bytes(0..8), edgeInt(1..32), edgeInt(0..70)) }.holds {
+        checkThat(everySample(500) { Triple(bytes(0..8), edgeCaseInt(1..32), edgeCaseInt(0..70)) }).satisfies {
                 (bytes, count, offset) ->
             val expected = if (offset + count <= bytes.size * 8) {
                 bits(bytes).substring(offset, offset + count).toLong(2).toInt()
@@ -80,10 +81,10 @@ class CompressionPropertyTest {
 
     @Test
     fun `values packed into fewer than eight bits read back`() {
-        forRandom(500) {
-            val width = edgeInt(1..8)
-            width to List(edgeInt(1..12)) { edgeInt(0 until (1 shl width)) }
-        }.holds { (width, values) ->
+        checkThat(everySample(500) {
+            val width = edgeCaseInt(1..8)
+            width to List(edgeCaseInt(1..12)) { edgeCaseInt(0 until (1 shl width)) }
+        }).satisfies { (width, values) ->
             val packed = values.joinToString("") { it.toString(2).padStart(width, '0') }
             val bytes = packed.chunked(8).map { it.padEnd(8, '0').toInt(2).toByte() }.toByteArray()
             values.indices.all { CompressionUtils.getByte(bytes.inputStream(), it, width) == values[it].toByte() }

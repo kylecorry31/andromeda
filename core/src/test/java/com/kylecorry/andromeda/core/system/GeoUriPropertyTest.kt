@@ -1,9 +1,10 @@
 package com.kylecorry.andromeda.core.system
 
-import com.kylecorry.lynx.edgeDouble
-import com.kylecorry.lynx.edgeFloat
-import com.kylecorry.lynx.edgeInt
-import com.kylecorry.lynx.forRandom
+import com.kylecorry.lynx.checkThat
+import com.kylecorry.lynx.edgeCaseDouble
+import com.kylecorry.lynx.edgeCaseFloat
+import com.kylecorry.lynx.edgeCaseInt
+import com.kylecorry.lynx.everySample
 import com.kylecorry.sol.units.Coordinate
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,14 +27,14 @@ class GeoUriPropertyTest {
 
     private fun Random.text(): String {
         val characters = listOf("a", " ", "+", "&", "=", "?", "#", "%", ";", ",", "(", "é", "\uD83D\uDE00", "\n")
-        return List(edgeInt(0..6)) { characters.random(this) }.joinToString("")
+        return List(edgeCaseInt(0..6)) { characters.random(this) }.joinToString("")
     }
 
     private fun Random.geoUri(): GeoUri {
         return GeoUri(
-            Coordinate(edgeDouble(-90.0, 90.0), edgeDouble(-180.0, 180.0)),
-            if (nextBoolean()) edgeFloat(-1.0e9f, 1.0e9f) else null,
-            List(edgeInt(0..3)) { text() to text() }.toMap()
+            Coordinate(edgeCaseDouble(-90.0, 90.0), edgeCaseDouble(-180.0, 180.0)),
+            if (nextBoolean()) edgeCaseFloat(-1.0e9f, 1.0e9f) else null,
+            List(edgeCaseInt(0..3)) { text() to text() }.toMap()
         )
     }
 
@@ -51,7 +52,7 @@ class GeoUriPropertyTest {
 
     @Test
     fun `a geo URI reads back the place and parameters it was written with`() {
-        forRandom(500) { geoUri() }.holds { written ->
+        checkThat(everySample(500) { geoUri() }).satisfies { written ->
             val read = GeoUri.parse(written.toString())
             read != null &&
                     isSamePlace(written.coordinate, read.coordinate) &&
@@ -63,9 +64,9 @@ class GeoUriPropertyTest {
     @Test
     fun `any text can be parsed without failing`() {
         val tokens = listOf("geo:", "1", "0", ".", "-", ",", ";", "?", "&", "=", "%", "+", "q", "(", ")", " ")
-        forRandom(1000) {
-            "geo:" + List(edgeInt(0..15)) { tokens.random(this) }.joinToString("")
-        }.holds { text ->
+        checkThat(everySample(1000) {
+            "geo:" + List(edgeCaseInt(0..15)) { tokens.random(this) }.joinToString("")
+        }).satisfies { text ->
             val parsed = GeoUri.parse(text)
             // Reading these also parses the query
             parsed?.resolvedCoordinate

@@ -1,7 +1,8 @@
 package com.kylecorry.andromeda.csv
 
-import com.kylecorry.lynx.edgeInt
-import com.kylecorry.lynx.forRandom
+import com.kylecorry.lynx.checkThat
+import com.kylecorry.lynx.edgeCaseInt
+import com.kylecorry.lynx.everySample
 import org.junit.jupiter.api.Test
 import kotlin.random.Random
 
@@ -12,18 +13,18 @@ import kotlin.random.Random
 class CSVPropertyTest {
 
     private fun Random.cell(): String {
-        return List(edgeInt(0..5)) { listOf("a", ",", "\"", "\r", "\n", " ", ";", "é").random(this) }
+        return List(edgeCaseInt(0..5)) { listOf("a", ",", "\"", "\r", "\n", " ", ";", "é").random(this) }
             .joinToString("")
     }
 
     // CSV can't express a row with no cells, so every row has at least one
     private fun Random.rows(): List<List<String>> {
-        return List(edgeInt(0..5)) { List(edgeInt(1..4)) { cell() } }
+        return List(edgeCaseInt(0..5)) { List(edgeCaseInt(1..4)) { cell() } }
     }
 
     @Test
     fun `written rows read back unchanged`() {
-        forRandom(500) { rows() }.holds { rows ->
+        checkThat(everySample(500) { rows() }).satisfies { rows ->
             CSVConvert.parse(CSVConvert.toCSV(rows)) == rows
         }
     }

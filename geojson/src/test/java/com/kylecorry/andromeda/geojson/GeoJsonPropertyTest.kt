@@ -1,10 +1,11 @@
 package com.kylecorry.andromeda.geojson
 
 import com.google.gson.JsonParser
-import com.kylecorry.lynx.edgeDouble
-import com.kylecorry.lynx.edgeInt
-import com.kylecorry.lynx.edgeLong
-import com.kylecorry.lynx.forRandom
+import com.kylecorry.lynx.checkThat
+import com.kylecorry.lynx.edgeCaseDouble
+import com.kylecorry.lynx.edgeCaseInt
+import com.kylecorry.lynx.edgeCaseLong
+import com.kylecorry.lynx.everySample
 import org.junit.jupiter.api.Test
 import kotlin.random.Random
 
@@ -17,12 +18,12 @@ class GeoJsonPropertyTest {
 
     private fun <T> Random.optional(generate: Random.() -> T): T? = if (nextBoolean()) generate() else null
 
-    private fun <T> Random.list(generate: Random.() -> T): List<T> = List(edgeInt(0..3)) { generate() }
+    private fun <T> Random.list(generate: Random.() -> T): List<T> = List(edgeCaseInt(0..3)) { generate() }
 
-    private fun Random.number() = edgeDouble(-1.0e12, 1.0e12)
+    private fun Random.number() = edgeCaseDouble(-1.0e12, 1.0e12)
 
     private fun Random.text(): String {
-        return List(edgeInt(0..5)) { listOf("a", " ", "\"", "\\", "<", "\n", "é", "\u2028").random(this) }
+        return List(edgeCaseInt(0..5)) { listOf("a", " ", "\"", "\\", "<", "\n", "é", "\u2028").random(this) }
             .joinToString("")
     }
 
@@ -42,7 +43,7 @@ class GeoJsonPropertyTest {
     private fun Random.property(depth: Int): Any? {
         return when (nextInt(if (depth < 2) 7 else 5)) {
             0 -> null
-            1 -> edgeLong()
+            1 -> edgeCaseLong()
             2 -> number()
             3 -> text()
             4 -> nextBoolean()
@@ -67,7 +68,7 @@ class GeoJsonPropertyTest {
     }
 
     private fun Random.feature(): GeoJsonFeature {
-        val id = optional<Any> { if (nextBoolean()) edgeLong() else text() }
+        val id = optional<Any> { if (nextBoolean()) edgeCaseLong() else text() }
         return GeoJsonFeature(id, optional { geometry(1) }, optional { properties(0) }, optional { box() })
     }
 
@@ -81,7 +82,7 @@ class GeoJsonPropertyTest {
 
     @Test
     fun `a written object reads back unchanged`() {
-        forRandom(500) { geoJson() }.holds { geoJson ->
+        checkThat(everySample(500) { geoJson() }).satisfies { geoJson ->
             GeoJsonConvert.fromJson(GeoJsonConvert.toJson(geoJson).byteInputStream()) == geoJson
         }
     }
@@ -89,7 +90,7 @@ class GeoJsonPropertyTest {
     // RFC 7946 section 3.2 requires both, even when they are null
     @Test
     fun `a written feature always has a geometry and properties`() {
-        forRandom(200) { feature() }.holds { feature ->
+        checkThat(everySample(200) { feature() }).satisfies { feature ->
             val json = JsonParser.parseString(GeoJsonConvert.toJson(feature)).asJsonObject
             json.has("geometry") && json.has("properties")
         }
@@ -98,9 +99,9 @@ class GeoJsonPropertyTest {
     // RFC 7946 section 5: a minimum and maximum for each dimension
     @Test
     fun `a written bounding box has four or six numbers`() {
-        forRandom(100) {
+        checkThat(everySample(100) {
             GeoJsonBoundingBox(number(), number(), number(), number(), optional { number() }, optional { number() })
-        }.holds { box ->
+        }).satisfies { box ->
             val json = JsonParser.parseString(GeoJsonConvert.toJson(GeoJsonPoint(null, box))).asJsonObject
             json.getAsJsonArray("bbox").size() in listOf(4, 6)
         }
