@@ -17,7 +17,7 @@ fun ByteArray.toInt(): Int {
 
     var intValue = 0u
     for (i in 0 until Int.SIZE_BYTES) {
-        intValue = intValue or get(i).toUByte().toUInt() shl 8 * (Int.SIZE_BYTES - i)
+        intValue = intValue or (get(i).toUByte().toUInt() shl 8 * (Int.SIZE_BYTES - 1 - i))
     }
 
     return intValue.toInt()

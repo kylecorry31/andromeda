@@ -1,9 +1,6 @@
 package com.kylecorry.andromeda.compression
 
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.io.OutputStream
-import java.util.zip.InflaterInputStream
 
 object CompressionUtils {
 
@@ -36,7 +33,7 @@ object CompressionUtils {
         val startByte = startBit / 8
         val startingOffset = startBit % 8
 
-        val secondLineNeeded = (startBit + numBits) / 8 > startByte
+        val secondLineNeeded = (startBit + numBits - 1) / 8 > startByte
 
         val bytes =
             getBytes(
@@ -50,6 +47,10 @@ object CompressionUtils {
         return bytes.bitsToByte(numBits, startingOffset)
     }
 
+    /**
+     * Reads [lineCount] lines of [bytesPerLine] bytes, starting at [line].
+     * Returns null if the stream ends first or can't be read.
+     */
     fun getBytes(
         stream: InputStream,
         line: Int,
@@ -57,20 +58,48 @@ object CompressionUtils {
         lineCount: Int = 1,
         closeStream: Boolean = true
     ): ByteArray? {
-        var value: ByteArray?
-        try {
-            val desiredLine = bytesPerLine.toLong() * line
-            stream.skip(desiredLine)
-            value = ByteArray(bytesPerLine * lineCount.coerceAtLeast(1))
-            stream.read(value, 0, bytesPerLine * lineCount.coerceAtLeast(1))
+        return try {
+            if (skipFully(stream, bytesPerLine.toLong() * line)) {
+                readFully(stream, bytesPerLine * lineCount.coerceAtLeast(1))
+            } else {
+                null
+            }
         } catch (e: Exception) {
-            value = null
+            null
         } finally {
             if (closeStream) {
                 stream.close()
             }
         }
-        return value
+    }
+
+    private fun skipFully(stream: InputStream, count: Long): Boolean {
+        var remaining = count
+        while (remaining > 0) {
+            val skipped = stream.skip(remaining)
+            if (skipped > 0) {
+                remaining -= skipped
+            } else if (stream.read() >= 0) {
+                // WHY: A stream may skip nothing without being at its end
+                remaining--
+            } else {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun readFully(stream: InputStream, length: Int): ByteArray? {
+        val bytes = ByteArray(length)
+        var filled = 0
+        while (filled < length) {
+            val read = stream.read(bytes, filled, length - filled)
+            if (read < 0) {
+                return null
+            }
+            filled += read
+        }
+        return bytes
     }
 
 }
