@@ -20,8 +20,11 @@ internal class DailySchedule(private val time: LocalTime, private val tolerance:
      */
     fun getDateToRun(now: LocalDateTime, lastRun: LocalDate?): LocalDate? {
         val today = now.toLocalDate()
-        return listOf(today.minusDays(1), today).firstOrNull {
-            val hasRun = lastRun == it || lastRun == today
+        // WHY: Tomorrow's window can open before midnight, but waits for today's window to close
+        val isTodayOver = now > today.atTime(time) + tolerance
+        val dates = listOfNotNull(today.minusDays(1), today, today.plusDays(1).takeIf { isTodayOver })
+        return dates.firstOrNull {
+            val hasRun = lastRun == it || (it <= today && lastRun == today)
             !hasRun && now >= it.atTime(time) - tolerance && now <= it.atTime(time) + tolerance
         }
     }

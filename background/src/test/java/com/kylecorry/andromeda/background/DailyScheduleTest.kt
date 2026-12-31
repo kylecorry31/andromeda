@@ -44,6 +44,15 @@ class DailyScheduleTest {
         assertRun(time, "11:00", today, null, tomorrow, Duration.ofHours(23))
     }
 
+    @Test
+    fun runsBeforeMidnightForATimeJustAfterIt() {
+        val time = LocalTime.of(0, 15)
+        val tolerance = Duration.ofHours(1)
+        assertRun(time, "23:14", today, null, tomorrow, tolerance)
+        assertRun(time, "23:45", today, tomorrow, tomorrow.plusDays(1), tolerance)
+        assertRun(time, "23:45", tomorrow, null, tomorrow, tolerance)
+    }
+
     private fun assertRun(
         time: LocalTime,
         now: String,
