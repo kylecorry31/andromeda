@@ -102,7 +102,7 @@ class CachedPreferences(
     }
 
     override fun putInstant(key: String, value: Instant) {
-        put(key, value, preferences::putInstant)
+        putUncached(key, value, preferences::putInstant)
     }
 
     override fun getInstant(key: String): Instant? {
@@ -114,7 +114,7 @@ class CachedPreferences(
     }
 
     override fun putDuration(key: String, duration: Duration) {
-        put(key, duration, preferences::putDuration)
+        putUncached(key, duration, preferences::putDuration)
     }
 
     /**
@@ -125,7 +125,7 @@ class CachedPreferences(
     }
 
     override fun putAll(preferences: Collection<Preference>, clearOthers: Boolean) {
-        if (!clearOthers) {
+        if (clearOthers) {
             cache.clear()
         }
 
@@ -153,11 +153,15 @@ class CachedPreferences(
         setter(key, value)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun <T> get(key: String, getter: (String) -> T?): T? {
-        cache.getOrDefault(key, null)?.let {
-            return it as T
-        }
+    // WHY: The stored value may be less precise, so it is read back instead of cached
+    private fun <T> putUncached(key: String, value: T, setter: (String, T) -> Unit) {
+        setter(key, value)
+        cache.remove(key)
+    }
+
+    private inline fun <reified T : Any> get(key: String, getter: (String) -> T?): T? {
+        // WHY: Preloading and bulk writes cache values as they are stored, such as an Instant as a Long
+        (cache[key] as? T)?.let { return it }
 
         val value = getter(key)
         if (value != null) {
