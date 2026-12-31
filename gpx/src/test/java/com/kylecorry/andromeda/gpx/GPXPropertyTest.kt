@@ -89,7 +89,7 @@ class GPXPropertyTest {
 
     @Test
     fun `exported data imports unchanged`() {
-        checkThat(everySample(200) { data() to text() }).satisfies { (data, creator) ->
+        checkThat(everySample { data() to text() }).satisfies { (data, creator) ->
             GPXParser.parse(GPXParser.toGPX(data, creator)) == data
         }
     }
@@ -97,7 +97,7 @@ class GPXPropertyTest {
     @Test
     fun `characters which XML can not hold are left out of the export`() {
         val pieces = unsupportedCharacters + listOf("a", "\uD83D\uDE00")
-        checkThat(everySample(200) { List(edgeCaseInt(1..6)) { pieces.random(this) } }).satisfies { characters ->
+        checkThat(everySample { List(edgeCaseInt(1..6)) { pieces.random(this) } }).satisfies { characters ->
             val name = "x" + characters.joinToString("")
             val expected = "x" + characters.filterNot { it in unsupportedCharacters }.joinToString("")
             val waypoint = GPXWaypoint(Coordinate(0.0, 0.0), name)
@@ -109,7 +109,7 @@ class GPXPropertyTest {
     // GPX elevations are decimals, which don't allow an exponent
     @Test
     fun `elevations are exported as plain numbers`() {
-        checkThat(everySample(200) { edgeCaseFloat(-1.0e8f, 1.0e8f) }).satisfies { elevation ->
+        checkThat(everySample { edgeCaseFloat(-1.0e8f, 1.0e8f) }).satisfies { elevation ->
             val waypoint = GPXWaypoint(Coordinate(0.0, 0.0), elevation = elevation)
             val gpx = GPXParser.toGPX(GPXData(listOf(waypoint), emptyList(), emptyList()), "test")
             gpx.substringAfter("<ele>").substringBefore("</ele>").matches(Regex("-?[0-9]+(\\.[0-9]+)?"))

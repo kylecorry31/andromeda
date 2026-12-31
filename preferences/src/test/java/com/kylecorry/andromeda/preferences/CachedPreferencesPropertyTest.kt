@@ -157,7 +157,7 @@ class CachedPreferencesPropertyTest {
     fun `reads through the cache match the preferences`() {
         checkThat(system { Cached() })
             .behavesLike { InMemoryPreferences() }
-            .underRandomOperations(iterations = 300) { operation() }
+            .underRandomOperations { operation() }
             .whenApplying { expected, actual, operation ->
                 apply(operation, expected, actual)
             }

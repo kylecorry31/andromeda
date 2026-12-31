@@ -39,7 +39,7 @@ class CompressionPropertyTest {
 
     @Test
     fun `a stream gives the requested bytes, or nothing if it ends first`() {
-        checkThat(everySample(500) {
+        checkThat(everySample {
             Lines(bytes(), edgeCaseInt(0..10), edgeCaseInt(1..4), edgeCaseInt(1..3), edgeCaseInt(1..8))
         }).satisfies { (bytes, line, bytesPerLine, lineCount, limit) ->
             val start = line * bytesPerLine
@@ -53,7 +53,7 @@ class CompressionPropertyTest {
     @OptIn(ExperimentalUnsignedTypes::class)
     @Test
     fun `ints and shorts are read in the order they are written`() {
-        checkThat(everySample(300) { edgeCaseInt() }).satisfies { number ->
+        checkThat(everySample { edgeCaseInt() }).satisfies { number ->
             val output = ByteArrayOutputStream()
             DataOutputStream(output).apply {
                 writeInt(number)
@@ -67,7 +67,7 @@ class CompressionPropertyTest {
 
     @Test
     fun `bits are read from where they are asked for`() {
-        checkThat(everySample(500) { Triple(bytes(0..8), edgeCaseInt(1..32), edgeCaseInt(0..70)) }).satisfies {
+        checkThat(everySample { Triple(bytes(0..8), edgeCaseInt(1..32), edgeCaseInt(0..70)) }).satisfies {
                 (bytes, count, offset) ->
             val expected = if (offset + count <= bytes.size * 8) {
                 bits(bytes).substring(offset, offset + count).toLong(2).toInt()
@@ -81,7 +81,7 @@ class CompressionPropertyTest {
 
     @Test
     fun `values packed into fewer than eight bits read back`() {
-        checkThat(everySample(500) {
+        checkThat(everySample {
             val width = edgeCaseInt(1..8)
             width to List(edgeCaseInt(1..12)) { edgeCaseInt(0 until (1 shl width)) }
         }).satisfies { (width, values) ->

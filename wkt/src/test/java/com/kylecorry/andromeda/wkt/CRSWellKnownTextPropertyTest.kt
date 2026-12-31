@@ -38,7 +38,7 @@ class CRSWellKnownTextPropertyTest {
 
     @Test
     fun `written text reads back unchanged`() {
-        checkThat(everySample(500) { section(depth = 1) }).satisfies { section ->
+        checkThat(everySample { section(depth = 1) }).satisfies { section ->
             CRSWellKnownTextConvert.toWKT(CRSWellKnownTextConvert.fromWKT(section)) == section
         }
     }
@@ -46,7 +46,7 @@ class CRSWellKnownTextPropertyTest {
     @Test
     fun `any text can be parsed without failing`() {
         val tokens = listOf("A", "[", "]", ",", "\"", " ", "\n", "1", ".", "-", "e")
-        checkThat(everySample(1000) {
+        checkThat(everySample {
             List(edgeCaseInt(0..15)) { tokens.random(this) }.joinToString("")
         }).satisfies { text ->
             CRSWellKnownTextConvert.toWKT(text)

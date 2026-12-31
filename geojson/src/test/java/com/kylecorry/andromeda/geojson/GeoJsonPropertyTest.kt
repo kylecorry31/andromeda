@@ -82,7 +82,7 @@ class GeoJsonPropertyTest {
 
     @Test
     fun `a written object reads back unchanged`() {
-        checkThat(everySample(500) { geoJson() }).satisfies { geoJson ->
+        checkThat(everySample { geoJson() }).satisfies { geoJson ->
             GeoJsonConvert.fromJson(GeoJsonConvert.toJson(geoJson).byteInputStream()) == geoJson
         }
     }
@@ -90,7 +90,7 @@ class GeoJsonPropertyTest {
     // RFC 7946 section 3.2 requires both, even when they are null
     @Test
     fun `a written feature always has a geometry and properties`() {
-        checkThat(everySample(200) { feature() }).satisfies { feature ->
+        checkThat(everySample { feature() }).satisfies { feature ->
             val json = JsonParser.parseString(GeoJsonConvert.toJson(feature)).asJsonObject
             json.has("geometry") && json.has("properties")
         }
@@ -99,7 +99,7 @@ class GeoJsonPropertyTest {
     // RFC 7946 section 5: a minimum and maximum for each dimension
     @Test
     fun `a written bounding box has four or six numbers`() {
-        checkThat(everySample(100) {
+        checkThat(everySample {
             GeoJsonBoundingBox(number(), number(), number(), number(), optional { number() }, optional { number() })
         }).satisfies { box ->
             val json = JsonParser.parseString(GeoJsonConvert.toJson(GeoJsonPoint(null, box))).asJsonObject

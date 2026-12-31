@@ -111,7 +111,7 @@ class GeospatialCachePropertyTest {
         for (strategy in GeospatialCache.RemovalStrategy.entries) {
             for (size in 1..4) {
                 checkThat(system { History(size, strategy) })
-                    .underRandomOperations(iterations = 25) { operation() }
+                    .underRandomOperations { operation() }
                     .satisfies { history, operation ->
                         val returned = history.apply(operation)
                         isValid(history, operation, returned)

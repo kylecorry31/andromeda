@@ -24,7 +24,7 @@ class CSVPropertyTest {
 
     @Test
     fun `written rows read back unchanged`() {
-        checkThat(everySample(500) { rows() }).satisfies { rows ->
+        checkThat(everySample { rows() }).satisfies { rows ->
             CSVConvert.parse(CSVConvert.toCSV(rows)) == rows
         }
     }

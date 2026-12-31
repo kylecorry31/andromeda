@@ -143,14 +143,14 @@ class PDFPropertyTest {
 
     @Test
     fun `values are parsed the same however they are spaced`() {
-        checkThat(everySample(500) { dictionary(depth = 1) }).satisfies { dictionary ->
+        checkThat(everySample { dictionary(depth = 1) }).satisfies { dictionary ->
             parseBody(dictionary.text).map { plain(it) } == listOf(plain(dictionary.value))
         }
     }
 
     @Test
     fun `written values read back unchanged`() {
-        checkThat(everySample(500) { dictionary(depth = 1).value }).satisfies { dictionary ->
+        checkThat(everySample { dictionary(depth = 1).value }).satisfies { dictionary ->
             rewrite(dictionary).map { plain(it) } == listOf(plain(dictionary))
         }
     }
@@ -159,7 +159,7 @@ class PDFPropertyTest {
     @Test
     fun `no string can change the values written after it`() {
         val characters = stringCharacters + listOf("(", ")", "\\")
-        checkThat(everySample(500) {
+        checkThat(everySample {
             List(edgeCaseInt(0..8)) { characters.random(this) }.joinToString("")
         }).satisfies { text ->
             val dictionary = dictionaryOf("A" to PDFValue.PDFString(text), "B" to PDFValue.PDFNumber(1))
@@ -173,7 +173,7 @@ class PDFPropertyTest {
     fun `no byte of a string is lost, even if it is not UTF-8`() {
         val bytes = (0..255).filter { it.toChar() !in "()\\" }
         // Weighted towards the bytes of multi byte UTF-8 characters
-        checkThat(everySample(500) {
+        checkThat(everySample {
             ByteArray(edgeCaseInt(0..8)) { listOf(97, 0xC3, 0xA9, bytes.random(this)).random(this).toByte() }
         }).satisfies { content ->
             val pdf = "1 0 obj\n<</A (".toByteArray() + content + ")>>\nendobj\n".toByteArray()
@@ -187,7 +187,7 @@ class PDFPropertyTest {
     fun `written streams read back unchanged`() {
         // Weighted towards the line endings and words around which the stream starts and ends
         val pieces = listOf("\n", "\r", " ", "\u0000", "endstream", "endobj", "stream\n", "(")
-        checkThat(everySample(300) {
+        checkThat(everySample {
             List(edgeCaseInt(0..8)) {
                 if (nextBoolean()) pieces.random(this).toByteArray() else byteArrayOf(nextInt(256).toByte())
             }.fold(ByteArray(0), ByteArray::plus)
@@ -201,7 +201,7 @@ class PDFPropertyTest {
     @Test
     fun `text in a comment does not change where an object ends`() {
         val pieces = listOf("(", ")", "\\", "endobj", "stream", " ", "a")
-        checkThat(everySample(300) {
+        checkThat(everySample {
             List(edgeCaseInt(0..6)) { pieces.random(this) }.joinToString("")
         }).satisfies { comment ->
             val objects = parse("1 0 obj\n<</A 1 %$comment\n>>\nendobj\n2 0 obj\n2\nendobj\n".toByteArray())
@@ -213,7 +213,7 @@ class PDFPropertyTest {
     // string, since it can't then be told which one ends the object.
     @Test
     fun `an unclosed string does not lose the objects after it`() {
-        checkThat(everySample(200) { literalContent().replace("endobj", "") }).satisfies { content ->
+        checkThat(everySample { literalContent().replace("endobj", "") }).satisfies { content ->
             val objects = parse("1 0 obj\n<</A ($content>>\nendobj\n2 0 obj\n2\nendobj\n".toByteArray())
             objects.map { it.id } == listOf(1, 2)
         }
@@ -222,7 +222,7 @@ class PDFPropertyTest {
     @Test
     fun `any text can be parsed without failing`() {
         val tokens = listOf("<<", ">>", "<", ">", "[", "]", "(", ")", "\\", "/", " ", "\n", "a", "1", "0", "R", ".", "-", "+", "true", "null", "%")
-        checkThat(everySample(1000) {
+        checkThat(everySample {
             List(edgeCaseInt(0..15)) { tokens.random(this) }.joinToString("")
         }).satisfies { text ->
             parseBody(text)

@@ -1,6 +1,6 @@
 ## Property tests
 
-Property tests use lynx, live beside the unit tests in each module's `src/test`, and are named `*PropertyTest`. Tests don't pass a seed: `gradle.properties` sets it to 1, so every run uses the same inputs. Use a modest number of iterations so the unit suite stays fast. The `Property tests` workflow runs them nightly with random seeds and many more iterations. Replay a failure with `-Dlynx.seed=<seed>` and the same `-Dlynx.iterations.multiplier`.
+Property tests use lynx, live beside the unit tests in each module's `src/test`, and are named `*PropertyTest`. Tests don't pass a seed: `gradle.properties` sets it to 1, so every run uses the same inputs. Use the default iterations and steps unless a test clearly needs otherwise. The `Property tests` workflow runs them nightly with random seeds and 100 times the iterations. Replay a failure with `-Dlynx.seed=<seed>` and the same `-Dlynx.iterations.multiplier`.
 
 Tests which need Android classes run on the JVM with Robolectric, so that CI and the nightly run include them.
 

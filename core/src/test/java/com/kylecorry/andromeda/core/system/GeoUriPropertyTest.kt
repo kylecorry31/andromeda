@@ -52,7 +52,7 @@ class GeoUriPropertyTest {
 
     @Test
     fun `a geo URI reads back the place and parameters it was written with`() {
-        checkThat(everySample(500) { geoUri() }).satisfies { written ->
+        checkThat(everySample { geoUri() }).satisfies { written ->
             val read = GeoUri.parse(written.toString())
             read != null &&
                     isSamePlace(written.coordinate, read.coordinate) &&
@@ -64,7 +64,7 @@ class GeoUriPropertyTest {
     @Test
     fun `any text can be parsed without failing`() {
         val tokens = listOf("geo:", "1", "0", ".", "-", ",", ";", "?", "&", "=", "%", "+", "q", "(", ")", " ")
-        checkThat(everySample(1000) {
+        checkThat(everySample {
             "geo:" + List(edgeCaseInt(0..15)) { tokens.random(this) }.joinToString("")
         }).satisfies { text ->
             val parsed = GeoUri.parse(text)
