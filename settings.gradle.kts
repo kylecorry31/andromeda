@@ -18,6 +18,21 @@ dependencyResolutionManagement {
     }
 }
 
+val localProperties = java.util.Properties().apply {
+    val file = file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+localProperties.getProperty("luna.dir")?.let { lunaDir ->
+    includeBuild(lunaDir) {
+        dependencySubstitution {
+            substitute(module("com.github.kylecorry31:luna")).using(project(":"))
+        }
+    }
+}
+
 rootProject.name = "Andromeda"
 include(":haptics")
 include(":notify")
