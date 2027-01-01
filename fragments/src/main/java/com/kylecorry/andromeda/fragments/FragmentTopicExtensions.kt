@@ -1,10 +1,8 @@
 package com.kylecorry.andromeda.fragments
 
-import android.view.View
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.LiveData
 import com.kylecorry.andromeda.core.coroutines.BackgroundMinimumState
-import com.kylecorry.andromeda.core.ui.ReactiveComponent
 import com.kylecorry.luna.concurrency.IFlowable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -47,18 +45,4 @@ fun <T> Fragment.observeFlow(
             }
         }
     }
-}
-
-fun <T : View> ReactiveComponent.useViewWithCleanup(
-    id: Int,
-    lifecycleHookTrigger: LifecycleHookTrigger,
-    cleanup: (T) -> Unit
-): T {
-    val view = useView<T>(id)
-    useEffectWithCleanup(lifecycleHookTrigger.onResume(), view) {
-        return@useEffectWithCleanup {
-            cleanup(view)
-        }
-    }
-    return view
 }

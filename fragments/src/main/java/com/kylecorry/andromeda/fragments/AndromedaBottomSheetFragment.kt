@@ -12,13 +12,12 @@ import androidx.lifecycle.LifecycleOwner
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.kylecorry.andromeda.core.system.IntentResultRetriever
 import com.kylecorry.andromeda.core.ui.ReactiveComponent
-import com.kylecorry.andromeda.core.ui.useCallback
 import com.kylecorry.andromeda.permissions.PermissionRationale
 import com.kylecorry.andromeda.permissions.Permissions
 import com.kylecorry.andromeda.permissions.SpecialPermission
-import com.kylecorry.luna.hooks.Hooks
+import com.kylecorry.luna.hooks.ComponentHooks
+import com.kylecorry.luna.hooks.EffectScope
 import com.kylecorry.luna.hooks.Ref
-import com.kylecorry.luna.hooks.State
 
 open class AndromedaBottomSheetFragment : BottomSheetDialogFragment(), IPermissionRequester,
     IntentResultRetriever,
@@ -31,30 +30,11 @@ open class AndromedaBottomSheetFragment : BottomSheetDialogFragment(), IPermissi
     private var resultAction: ((successful: Boolean, data: Intent?) -> Unit)? = null
     private var permissionAction: (() -> Unit)? = null
 
-    protected val hooks = Hooks(stateThrottleMs = INTERVAL_60_FPS) {
-        onUpdateWrapper()
-    }
-
-    private val states = mutableMapOf<String, State<*>>()
-    private val effectCleanups = mutableMapOf<String, () -> Unit>()
-
-    protected val lifecycleHookTrigger = LifecycleHookTrigger()
-
-    protected val resetOnResume
-        get() = lifecycleHookTrigger.onResume()
-
-    protected val resetOnStart
-        get() = lifecycleHookTrigger.onStart()
-
-    protected val resetOnCreate
-        get() = lifecycleHookTrigger.onCreate()
-
-    private var currentHookCount = 0
+    private lateinit var hooks: ComponentHooks
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        lifecycleHookTrigger.bind(this)
-        scheduleStateUpdates(hooks)
+        hooks = createHooks { onUpdate() }
         resultLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) {
@@ -69,23 +49,15 @@ open class AndromedaBottomSheetFragment : BottomSheetDialogFragment(), IPermissi
         specialPermissionLauncher = SpecialPermissionLauncher(requireContext(), this)
     }
 
+    override fun onDestroyView() {
+        super.onDestroyView()
+        hooks.reset()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
-        lifecycleHookTrigger.unbind(this)
         resultLauncher?.unregister()
         permissionLauncher?.unregister()
-    }
-
-    private fun onUpdateWrapper() {
-        // TODO: If throttled, schedule an update when it expires
-        currentHookCount = 0
-        if (canUpdate()) {
-            onUpdate()
-        }
-    }
-
-    open fun canUpdate(): Boolean {
-        return context != null
     }
 
     open fun onUpdate() {
@@ -115,108 +87,42 @@ open class AndromedaBottomSheetFragment : BottomSheetDialogFragment(), IPermissi
         resultLauncher?.launch(intent)
     }
 
-    protected fun effect(key: String, vararg values: Any?, action: () -> Unit) {
-        hooks.effect(key, *values, action = action)
-    }
-
-    protected fun <T> memo(key: String, vararg values: Any?, value: () -> T): T {
-        return hooks.memo(key, *values, value = value)
-    }
-
-    protected fun <T> state(initialValue: T): State<T> {
-        return hooks.state(initialValue)
-    }
-
     override fun useAndroidContext(): Context {
         return requireContext()
     }
 
-    override fun useEffect(vararg values: Any?, action: () -> Unit) {
-        effect("effect-$currentHookCount", *values, action = action)
-        currentHookCount++
-    }
-
-    override fun useEffectWithCleanup(vararg values: Any?, action: () -> () -> Unit) {
-        val key = "effect-$currentHookCount"
-        effect(key, *values) {
-            // Invoke the cleanup of the previous effect
-            effectCleanups[key]?.invoke()
-            val cleanup = action()
-            // Save the cleanup for the next effect
-            effectCleanups[key] = cleanup
-        }
-        currentHookCount++
+    override fun useEffect(vararg values: Any?, action: EffectScope.() -> Unit) {
+        hooks.effect(*values, action = action)
     }
 
     override fun <T> useMemo(vararg values: Any?, value: () -> T): T {
-        val newValue = memo("memo-$currentHookCount", *values, value = value)
-        currentHookCount++
-        return newValue
+        return hooks.memo(*values, value = value)
     }
 
-    protected fun resetHooks(
-        exceptEffects: List<String> = emptyList(),
-        exceptMemos: List<String> = emptyList(),
-        cleanupEffects: Boolean = true,
-        resetState: Boolean = false
-    ) {
-        if (resetState) {
-            states.clear()
-        }
-        if (cleanupEffects) {
-            cleanupEffects()
-        }
-        hooks.resetEffects(except = exceptEffects)
-        hooks.resetMemos(except = exceptMemos)
-    }
-
-    protected fun cleanupEffects() {
-        effectCleanups.values.forEach {
-            it.invoke()
-        }
-        effectCleanups.clear()
-    }
-
-    private fun <T> getSavedState(key: String, initialValue: T): State<T> {
-        return if (states.containsKey(key)) {
-            @Suppress("UNCHECKED_CAST")
-            states[key] as State<T>
-        } else {
-            val newState = state(initialValue)
-            states[key] = newState
-            newState
-        }
+    override fun <T> useRetained(vararg values: Any?, value: () -> T): T {
+        return hooks.retainedMemo(*values, value = value)
     }
 
     override fun <T> useState(initialValue: T): Pair<T, (T) -> Unit> {
-        val key = "state-$currentHookCount"
-        currentHookCount++
-        var savedState by getSavedState(key, initialValue)
+        val state = hooks.retainedState(initialValue)
+        return state.value to state.setter
+    }
 
-
-        val callback = useCallback { value: T ->
-            savedState = value
-        }
-
-        return Pair(savedState, callback)
+    override fun <T> useViewState(initialValue: T): Pair<T, (T) -> Unit> {
+        val state = hooks.state(initialValue)
+        return state.value to state.setter
     }
 
     override fun <T> useRef(initialValue: T): Ref<T> {
-        val key = "ref-$currentHookCount"
-        currentHookCount++
-        return hooks.ref(key, initialValue)
+        return hooks.ref(initialValue)
     }
 
     override fun useRootView(): View {
         return requireView()
     }
 
-    override fun useLifecycleOwner(viewOwner: Boolean): LifecycleOwner {
-        return if (viewOwner) {
-            viewLifecycleOwner
-        } else {
-            this
-        }
+    override fun useLifecycleOwner(): LifecycleOwner {
+        return viewLifecycleOwner
     }
 
     override fun useArguments(): Bundle {
@@ -231,11 +137,5 @@ open class AndromedaBottomSheetFragment : BottomSheetDialogFragment(), IPermissi
         return useMemo(useRootView(), id) {
             requireView().findViewById(id)!!
         }
-    }
-
-    companion object {
-        const val INTERVAL_60_FPS = 17L
-        const val INTERVAL_30_FPS = 33L
-        const val INTERVAL_1_FPS = 1000L
     }
 }

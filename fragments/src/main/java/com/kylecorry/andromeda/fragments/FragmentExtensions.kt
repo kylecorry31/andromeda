@@ -22,6 +22,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.DynamicColors
 import com.kylecorry.andromeda.core.coroutines.BackgroundMinimumState
 import com.kylecorry.andromeda.core.ui.ReactiveComponent
+import com.kylecorry.andromeda.core.ui.useLiveData
 import com.kylecorry.luna.concurrency.CoroutineQueueRunner
 import com.kylecorry.luna.hooks.Hooks
 import com.kylecorry.luna.topics.ITopic
@@ -30,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -125,6 +127,21 @@ fun LifecycleOwner.inBackground(
     retryWhenInterrupted: Boolean = false,
     block: suspend CoroutineScope.() -> Unit
 ): Job {
+    return lifecycleScope.launch {
+        runInState(state, cancelWhenBelowState, repeat, retryWhenInterrupted, block)
+    }
+}
+
+/**
+ * Runs a block once the owner reaches the [state], and returns when the block is done. See [inBackground] for the parameters.
+ */
+suspend fun LifecycleOwner.runInState(
+    state: BackgroundMinimumState = BackgroundMinimumState.Resumed,
+    cancelWhenBelowState: Boolean = true,
+    repeat: Boolean = false,
+    retryWhenInterrupted: Boolean = false,
+    block: suspend CoroutineScope.() -> Unit
+) {
     val minimumState = when (state) {
         BackgroundMinimumState.Resumed -> Lifecycle.State.RESUMED
         BackgroundMinimumState.Started -> Lifecycle.State.STARTED
@@ -132,37 +149,34 @@ fun LifecycleOwner.inBackground(
         BackgroundMinimumState.Any -> null
     }
 
-    return lifecycleScope.launch {
+    // If there is no minimum state, just run the block
+    if (minimumState == null) {
+        coroutineScope(block)
+        return
+    }
 
-        // If there is no minimum state, just run the block
-        if (minimumState == null) {
-            block()
-            return@launch
-        }
+    if (!cancelWhenBelowState) {
+        // The block will just run until completion once the state is reached
+        waitUntilState(minimumState, throwOnCancel = true)
+        coroutineScope(block)
+        return
+    }
 
-
-        if (!cancelWhenBelowState) {
-            // The block will just run until completion once the state is reached
-            waitUntilState(minimumState, throwOnCancel = true)
-            block()
-        } else {
-            // The block will be cancelled if the state falls below the minimum state
-            // Need to use repeat on lifecycle because there's no better way to do this anymore
-            var isComplete = false
-            repeatOnLifecycle(minimumState) {
-                if (!isComplete) {
-                    var isInterrupted = false
-                    try {
-                        block()
-                    } catch (e: CancellationException) {
-                        isInterrupted = !isActive
-                        throw e
-                    } finally {
-                        if (!repeat && !(retryWhenInterrupted && isInterrupted)) {
-                            isComplete = true
-                            this.cancel()
-                        }
-                    }
+    // The block will be cancelled if the state falls below the minimum state
+    // Need to use repeat on lifecycle because there's no better way to do this anymore
+    var isComplete = false
+    repeatOnLifecycle(minimumState) {
+        if (!isComplete) {
+            var isInterrupted = false
+            try {
+                block()
+            } catch (e: CancellationException) {
+                isInterrupted = !isActive
+                throw e
+            } finally {
+                if (!repeat && !(retryWhenInterrupted && isInterrupted)) {
+                    isComplete = true
+                    this.cancel()
                 }
             }
         }
@@ -196,50 +210,79 @@ fun LifecycleOwner.scheduleStateUpdates(hooks: Hooks) {
     lifecycle.addObserver(observer)
 }
 
+// WHY: lifecycleScope runs the block immediately, but work that an effect starts has to wait until the other effects ran
+private fun LifecycleOwner.launchInState(
+    state: BackgroundMinimumState,
+    cancelWhenBelowState: Boolean,
+    repeat: Boolean = false,
+    retryWhenInterrupted: Boolean = false,
+    block: suspend CoroutineScope.() -> Unit
+): Job {
+    return lifecycleScope.launch(Dispatchers.Main) {
+        runInState(state, cancelWhenBelowState, repeat, retryWhenInterrupted, block)
+    }
+}
+
+/**
+ * Runs work that suspends, such as loading or saving data, without blocking the screen.
+ *
+ * It starts after the first update, and again after each update where the [values] changed. The previous run is always cancelled
+ * first, and also when the view is destroyed, so an old run can't finish after a newer one. Use [useBackgroundMemo] if the work
+ * loads a value to show.
+ *
+ * If the screen leaves the [state] before the block finishes, it is cancelled and starts over when the screen returns. The
+ * block should be safe to run more than once.
+ *
+ * Compose: `LaunchedEffect(values) { owner.runInState(state) { block() } }`. Without [runInState], the work also runs while the
+ * screen isn't visible.
+ * @param values everything the block reads that can change
+ * @param state the block waits until the screen is in this state
+ * @param cancelWhenBelowState false to let the block finish after the screen leaves the [state], as long as the view exists
+ * @param repeat true to also run a block that finished each time the screen returns to the [state]
+ * @param block the work to do on the main thread. It only sees values from the update when [values] last changed.
+ */
 fun ReactiveComponent.useBackgroundEffect(
     vararg values: Any?,
     state: BackgroundMinimumState = BackgroundMinimumState.Resumed,
     cancelWhenBelowState: Boolean = true,
-    cancelWhenRerun: Boolean = false,
     repeat: Boolean = false,
     block: suspend CoroutineScope.() -> Unit
 ) {
-    val owner = useLifecycleOwner(false)
-    // WHY: The cleanup of an effect can run without the effect running again (ex. on pause), which would stop the work for good
-    val cancelPrevious = useRef<() -> Unit> {}
-    useEffect(*values) {
-        cancelPrevious.current()
-        var wasInterrupted = false
-        val job = owner.inBackground(
+    val owner = useLifecycleOwner()
+    useEffect(owner, *values) {
+        val job = owner.launchInState(
             state,
             cancelWhenBelowState,
             repeat,
-            retryWhenInterrupted = true
-        ) {
-            try {
-                block()
-            } catch (e: CancellationException) {
-                wasInterrupted = true
-                throw e
-            }
-        }
-        cancelPrevious.current = {
-            // WHY: Retrying a replaced effect could overwrite the result of the new one
-            if (cancelWhenRerun || (wasInterrupted && !repeat)) {
-                job.cancel()
-            }
-        }
+            retryWhenInterrupted = true,
+            block
+        )
+        onDispose { job.cancel() }
     }
 }
 
+/**
+ * A function that starts work which suspends, for use in listeners and effects. Each call starts a new run, and doesn't cancel
+ * the ones before it.
+ *
+ * A run is cancelled when the view is destroyed. Use a scope that lasts longer for work that has to finish, such as saving.
+ *
+ * Compose: `remember(values) { { scope.launch { owner.runInState(state) { callback() } } } }`, with the scope from
+ * `rememberCoroutineScope()`
+ * @param values everything the callback reads that can change, since it only sees values from the update when these last changed
+ * @param state the callback waits until the screen is in this state
+ * @param cancelWhenBelowState false to let the callback finish after the screen leaves the [state]. Otherwise it is cancelled
+ * and isn't run again.
+ * @return a function that starts the callback and returns its job
+ */
 fun ReactiveComponent.useBackgroundCallback(
     vararg values: Any?,
     state: BackgroundMinimumState = BackgroundMinimumState.Resumed,
     cancelWhenBelowState: Boolean = true,
     callback: suspend CoroutineScope.() -> Unit
 ): () -> Job {
-    val owner = useLifecycleOwner(false)
-    return useMemo(*values) { { owner.inBackground(state, cancelWhenBelowState, block = callback) } }
+    val owner = useLifecycleOwner()
+    return useMemo(owner, *values) { { owner.launchInState(state, cancelWhenBelowState, block = callback) } }
 }
 
 fun <R> ReactiveComponent.useBackgroundCallback(
@@ -248,10 +291,10 @@ fun <R> ReactiveComponent.useBackgroundCallback(
     cancelWhenBelowState: Boolean = true,
     callback: suspend CoroutineScope.(R) -> Unit
 ): (R) -> Job {
-    val owner = useLifecycleOwner(false)
-    return useMemo(*values) {
+    val owner = useLifecycleOwner()
+    return useMemo(owner, *values) {
         { p1 ->
-            owner.inBackground(state, cancelWhenBelowState) {
+            owner.launchInState(state, cancelWhenBelowState) {
                 callback(p1)
             }
         }
@@ -264,10 +307,10 @@ fun <R, S> ReactiveComponent.useBackgroundCallback(
     cancelWhenBelowState: Boolean = true,
     callback: suspend CoroutineScope.(R, S) -> Unit
 ): (R, S) -> Job {
-    val owner = useLifecycleOwner(false)
-    return useMemo(*values) {
+    val owner = useLifecycleOwner()
+    return useMemo(owner, *values) {
         { p1, p2 ->
-            owner.inBackground(state, cancelWhenBelowState) {
+            owner.launchInState(state, cancelWhenBelowState) {
                 callback(p1, p2)
             }
         }
@@ -280,11 +323,10 @@ fun <R, S, U> ReactiveComponent.useBackgroundCallback(
     cancelWhenBelowState: Boolean = true,
     callback: suspend CoroutineScope.(R, S, U) -> Unit
 ): (R, S, U) -> Job {
-    val owner = useLifecycleOwner(false)
-
-    return useMemo(*values) {
+    val owner = useLifecycleOwner()
+    return useMemo(owner, *values) {
         { p1, p2, p3 ->
-            owner.inBackground(state, cancelWhenBelowState) {
+            owner.launchInState(state, cancelWhenBelowState) {
                 callback(p1, p2, p3)
             }
         }
@@ -297,11 +339,10 @@ fun <R, S, U, V> ReactiveComponent.useBackgroundCallback(
     cancelWhenBelowState: Boolean = true,
     callback: suspend CoroutineScope.(R, S, U, V) -> Unit
 ): (R, S, U, V) -> Job {
-    val owner = useLifecycleOwner(false)
-
-    return useMemo(*values) {
+    val owner = useLifecycleOwner()
+    return useMemo(owner, *values) {
         { p1, p2, p3, p4 ->
-            owner.inBackground(
+            owner.launchInState(
                 state,
                 cancelWhenBelowState,
             ) {
@@ -317,11 +358,10 @@ fun <R, S, U, V, W> ReactiveComponent.useBackgroundCallback(
     cancelWhenBelowState: Boolean = true,
     callback: suspend CoroutineScope.(R, S, U, V, W) -> Unit
 ): (R, S, U, V, W) -> Job {
-    val owner = useLifecycleOwner(false)
-
-    return useMemo(*values) {
+    val owner = useLifecycleOwner()
+    return useMemo(owner, *values) {
         { p1, p2, p3, p4, p5 ->
-            owner.inBackground(
+            owner.launchInState(
                 state,
                 cancelWhenBelowState,
             ) {
@@ -331,22 +371,27 @@ fun <R, S, U, V, W> ReactiveComponent.useBackgroundCallback(
     }
 }
 
+/**
+ * The latest value of a flow. The component updates when it changes, and it is only collected while the screen is in the
+ * [state].
+ *
+ * It starts from null again with a new view, such as when returning to the screen.
+ *
+ * Compose: `flow.collectAsStateWithLifecycle(null, minActiveState = state)`
+ * @param flow must be memoized, since it is collected again when it changes
+ * @param state the flow is collected while the screen is in this state
+ * @param collectOn where the flow runs
+ * @param observeOn where the value is set
+ * @return the latest value, or null if there isn't one yet
+ */
 fun <T> ReactiveComponent.useFlow(
     flow: Flow<T>,
-    vararg values: Any?,
-    state: BackgroundMinimumState = BackgroundMinimumState.Created,
+    state: BackgroundMinimumState = BackgroundMinimumState.Started,
     collectOn: CoroutineContext = Dispatchers.Default,
-    observeOn: CoroutineContext = Dispatchers.Main,
-    cancelWhenRerun: Boolean = true
+    observeOn: CoroutineContext = Dispatchers.Main
 ): T? {
-    val (value, setValue) = useState<T?>(null)
-    useBackgroundEffect(
-        *values,
-        state = state,
-        repeat = true,
-        cancelWhenRerun = cancelWhenRerun,
-        cancelWhenBelowState = true
-    ) {
+    val (value, setValue) = useViewState<T?>(null)
+    useBackgroundEffect(flow, state = state, repeat = true) {
         withContext(collectOn) {
             flow.collect {
                 withContext(observeOn) {
@@ -358,13 +403,15 @@ fun <T> ReactiveComponent.useFlow(
     return value
 }
 
+/**
+ * Like the useTopic with a default, but it is null until the topic has a value
+ */
 fun <T : ITopic, V> ReactiveComponent.useTopic(
     topic: T,
     state: BackgroundMinimumState = BackgroundMinimumState.Resumed,
     emitOnStart: Boolean = true,
     collectOn: CoroutineContext = Dispatchers.Default,
     observeOn: CoroutineContext = Dispatchers.Main,
-    cancelWhenRerun: Boolean = true,
     vararg values: Any?,
     mapper: (T) -> V?
 ): V? {
@@ -376,11 +423,25 @@ fun <T : ITopic, V> ReactiveComponent.useTopic(
         values = values,
         collectOn = collectOn,
         observeOn = observeOn,
-        cancelWhenRerun = cancelWhenRerun,
         mapper = mapper
     )
 }
 
+/**
+ * A value read from a topic, such as a sensor. The component updates when the value changes, and the topic is only subscribed to
+ * while the screen is in the [state], so the sensor turns off when it isn't.
+ *
+ * Compose: `topic.flow.map { latestMapper(topic) }`, with the flow in `remember(topic, values)` and the latest mapper from
+ * `rememberUpdatedState`, collected like [useFlow]
+ * @param topic must be memoized, since it is subscribed to again when it changes
+ * @param default returned until the topic publishes, unless [emitOnStart] is true
+ * @param state the topic is subscribed to while the screen is in this state
+ * @param emitOnStart true to read the topic's current value right away, without waiting for it to publish
+ * @param collectOn where the topic is observed and the [mapper] runs
+ * @param observeOn where the value is set
+ * @param values the topic is read again when these change
+ * @param mapper reads the value from the topic. The latest one runs, so it can read any value from the update.
+ */
 fun <T : ITopic, V> ReactiveComponent.useTopic(
     topic: T,
     default: V,
@@ -388,69 +449,75 @@ fun <T : ITopic, V> ReactiveComponent.useTopic(
     emitOnStart: Boolean = true,
     collectOn: CoroutineContext = Dispatchers.Default,
     observeOn: CoroutineContext = Dispatchers.Main,
-    cancelWhenRerun: Boolean = true,
     vararg values: Any?,
     mapper: (T) -> V
 ): V {
+    val latestMapper = useRef(mapper)
+    latestMapper.current = mapper
+
     val flow = useMemo(topic, *values) {
         topic.flow
-            .map { mapper(topic) }
+            .map { latestMapper.current(topic) }
             .onStart {
                 if (emitOnStart) {
-                    emit(mapper(topic))
+                    emit(latestMapper.current(topic))
                 }
             }
     }
     return useFlow(
         flow,
-        topic,
-        *values,
         state = state,
         collectOn = collectOn,
-        observeOn = observeOn,
-        cancelWhenRerun = cancelWhenRerun
+        observeOn = observeOn
     ) ?: default
 }
 
-fun <T : Any, V> ReactiveComponent.useTopic(
+/**
+ * The latest value of a topic. The component updates when it publishes, and it is only subscribed to while the screen is
+ * started.
+ *
+ * Compose: `topic.asLiveData().observeAsState(default)`, with the LiveData in `remember(topic)`. See [useLiveData].
+ * @param default returned until the topic has a value
+ */
+fun <T : Any> ReactiveComponent.useTopic(
     topic: com.kylecorry.luna.topics.generic.ITopic<T>,
-    default: V,
-    mapper: (T) -> V
-): V {
-    val (state, setState) = useState(default)
-    val owner = useLifecycleOwner()
-
-    // Note: This does not change when the mapper changes
-    useEffect(topic, owner) {
-        topic.asLiveData().observe(owner) {
-            setState(mapper(it))
-        }
-    }
-
-    return state
+    default: T
+): T {
+    return useLiveData(useMemo(topic) { topic.asLiveData() }, default)
 }
 
-fun <T : Any, V> ReactiveComponent.useTopic(
-    topic: com.kylecorry.luna.topics.generic.ITopic<T>,
-    mapper: (T) -> V?
-): V? {
-    return useTopic(topic, null, mapper)
+/**
+ * The latest value of a topic, or null until there is one. See the useTopic with a default for details.
+ */
+fun <T : Any> ReactiveComponent.useTopic(topic: com.kylecorry.luna.topics.generic.ITopic<T>): T? {
+    return useLiveData(useMemo(topic) { topic.asLiveData() })
 }
 
+/**
+ * Loads a value without blocking the screen, and updates the component when it is ready.
+ *
+ * It loads like [useBackgroundEffect]: again when the [values] change, and never with an old result replacing a newer one. The
+ * previous value is returned while a new one loads. It starts from null again with a new view, such as when returning to the
+ * screen. To keep a value that is slow to load, set it with [ReactiveComponent.useState] from [useBackgroundEffect].
+ *
+ * Compose: `produceState(null, values) { owner.runInState(state) { value = block() } }`
+ * @param values everything the block reads that can change
+ * @param state see [useBackgroundEffect], and the same for [cancelWhenBelowState]
+ * @param block loads the value. It runs on the main thread, so switch to another one for slow work.
+ * @return the last value that loaded, or null if none has
+ */
 fun <T> ReactiveComponent.useBackgroundMemo(
     vararg values: Any?,
     state: BackgroundMinimumState = BackgroundMinimumState.Resumed,
     cancelWhenBelowState: Boolean = true,
-    cancelWhenRerun: Boolean = false,
     block: suspend CoroutineScope.() -> T
 ): T? {
-    val (currentState, setCurrentState) = useState<T?>(null)
+    val (currentState, setCurrentState) = useViewState<T?>(null)
 
     useBackgroundEffect(
         *values,
         state = state,
-        cancelWhenBelowState = cancelWhenBelowState,
-        cancelWhenRerun = cancelWhenRerun
+        cancelWhenBelowState = cancelWhenBelowState
     ) {
         setCurrentState(block())
     }
@@ -458,14 +525,27 @@ fun <T> ReactiveComponent.useBackgroundMemo(
     return currentState
 }
 
-fun ReactiveComponent.useClickCallback(view: View, vararg values: Any?, callback: () -> Unit) {
-    useEffect(view, *values) {
-        view.setOnClickListener {
-            callback()
-        }
+/**
+ * Runs the latest [callback] when the view is clicked, so it can read any value from the update. It replaces the view's click
+ * listener.
+ *
+ * Compose: `Modifier.clickable { callback() }`, or the `onClick` of the component
+ */
+fun ReactiveComponent.useClickCallback(view: View, callback: () -> Unit) {
+    val latestCallback = useRef(callback)
+    latestCallback.current = callback
+
+    useEffect(view) {
+        view.setOnClickListener { latestCallback.current() }
     }
 }
 
+/**
+ * An argument that the component was opened with, or null if it wasn't given.
+ *
+ * Compose: none, see [ReactiveComponent.useArguments]
+ * @param T has to match the type that was passed, since it isn't checked
+ */
 fun <T> ReactiveComponent.useArgument(key: String): T? {
     val arguments = useArguments()
     return useMemo(arguments, key) {
@@ -474,12 +554,21 @@ fun <T> ReactiveComponent.useArgument(key: String): T? {
     }
 }
 
+/**
+ * Runs suspending work one at a time, in order, and off of the main thread. New work is dropped while the queue is full, unless
+ * it is given to [CoroutineQueueRunner.replace].
+ *
+ * The queue lasts as long as the view, but work that is in it isn't cancelled when the view is destroyed.
+ *
+ * Compose: `remember(queueSize, ignoreExceptions) { CoroutineQueueRunner(queueSize, ignoreExceptions = ignoreExceptions) }`
+ * @param queueSize how much work can wait
+ * @param ignoreExceptions true if an exception in the work shouldn't be thrown
+ */
 fun ReactiveComponent.useCoroutineQueue(
     queueSize: Int = 1,
     ignoreExceptions: Boolean = false
 ): CoroutineQueueRunner {
-    // This will not create a new runner if the arguments change
-    return useMemo {
+    return useMemo(queueSize, ignoreExceptions) {
         CoroutineQueueRunner(queueSize, ignoreExceptions = ignoreExceptions)
     }
 }

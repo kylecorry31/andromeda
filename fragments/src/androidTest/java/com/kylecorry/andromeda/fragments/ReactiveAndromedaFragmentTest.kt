@@ -5,7 +5,16 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ActivityScenario
+import com.kylecorry.andromeda.core.coroutines.BackgroundMinimumState
+import com.kylecorry.andromeda.core.ui.useDestroyEffect
+import com.kylecorry.andromeda.core.ui.useIntervalKey
+import com.kylecorry.andromeda.core.ui.useLiveData
+import com.kylecorry.andromeda.core.ui.usePauseEffect
+import com.kylecorry.andromeda.core.ui.useResumeEffect
+import com.kylecorry.andromeda.core.ui.useResumeKey
+import com.kylecorry.luna.hooks.Ref
 import com.kylecorry.luna.topics.Topic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -14,9 +23,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.lang.ref.WeakReference
+import java.time.Duration
 import java.util.Collections
 
 class ReactiveAndromedaFragmentTest {
@@ -39,34 +52,83 @@ class ReactiveAndromedaFragmentTest {
     }
 
     @Test
-    fun cancelUpdatesStopsTheTimer() {
-        onMain {
-            fragment.schedule(20)
-            fragment.schedule(20)
+    fun updatesBeforeItIsFirstShownAndThenOnlyWhenStateChanges() {
+        var setCount: (Int) -> Unit = {}
+        val shown = UpdatingFragment {
+            val (_, setter) = useState(0)
+            setCount = setter
         }
-        assertTrue(waitFor { fragment.updates > 5 })
-
-        onMain { fragment.cancel() }
-        val updates = fragment.updates
-        Thread.sleep(300)
-        assertEquals(updates, fragment.updates)
+        onActivity { it.supportFragmentManager.beginTransaction().replace(android.R.id.content, shown).commitNow() }
+        assertEquals(1, shown.updates)
 
         scenario.moveToState(Lifecycle.State.STARTED)
         scenario.moveToState(Lifecycle.State.RESUMED)
-        Thread.sleep(300)
-        // Resuming updates the hooks once
-        assertTrue(fragment.updates <= updates + 1)
+        scenario.moveToState(Lifecycle.State.CREATED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        Thread.sleep(200)
+        assertEquals(1, shown.updates)
+
+        onMain {
+            setCount(1)
+            setCount(2)
+        }
+        assertTrue(waitFor { shown.updates == 2 })
+        Thread.sleep(100)
+        assertEquals(2, shown.updates)
     }
 
     @Test
-    fun schedulingUpdatesReplacesThePreviousTimer() {
-        onMain {
-            fragment.schedule(20)
-            fragment.schedule(60_000)
+    fun changesWhileStoppedAreShownOnStart() {
+        var setCount: (Int) -> Unit = {}
+        var count = 0
+        val shown = UpdatingFragment {
+            val (value, setter) = useState(0)
+            count = value
+            setCount = setter
         }
-        Thread.sleep(500)
+        onActivity { it.supportFragmentManager.beginTransaction().replace(android.R.id.content, shown).commitNow() }
+        scenario.moveToState(Lifecycle.State.CREATED)
+        onMain { setCount(1) }
+        Thread.sleep(100)
+        assertEquals(1, shown.updates)
 
-        assertTrue("${fragment.updates} updates", fragment.updates <= 2)
+        scenario.moveToState(Lifecycle.State.STARTED)
+
+        assertEquals(1, count)
+        assertEquals(2, shown.updates)
+    }
+
+    @Test
+    fun resumeKeyOnlyChangesWhenTheScreenIsReturnedTo() {
+        val keys = mutableListOf<Int>()
+        fragment.update = {
+            val key = useResumeKey()
+            useEffect(key) { keys.add(key) }
+        }
+        onMain { fragment.schedule(20) }
+        Thread.sleep(200)
+        assertEquals(listOf(0), onMainResult { keys.toList() })
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+
+        assertTrue(waitFor { keys == listOf(0, 1) })
+    }
+
+    @Test
+    fun intervalKeyChangesWhileResumed() {
+        var key = 0
+        val shown = UpdatingFragment { key = useIntervalKey(Duration.ofMillis(50)) }
+        onActivity { it.supportFragmentManager.beginTransaction().replace(android.R.id.content, shown).commitNow() }
+        assertEquals(0, key)
+        assertTrue(waitFor { key >= 3 })
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+        Thread.sleep(50)
+        val paused = key
+        Thread.sleep(200)
+
+        assertEquals(paused, key)
     }
 
     @Test
@@ -125,19 +187,16 @@ class ReactiveAndromedaFragmentTest {
     }
 
     @Test
-    fun hooksContinueAfterEffectsAreCleanedUpOnPause() {
+    fun topicsAndBackgroundMemosContinueAfterAPause() {
         var isActive = false
         val topic = Topic.lazy({ isActive = true }, { isActive = false })
         val gate = CompletableDeferred<Unit>()
-        val values = mutableListOf<Int?>(null, null)
-        fragment.cleanupOnPause = true
+        var value: Int? = null
         fragment.update = {
             useTopic(topic) { it.toString() }
-            listOf(true, false).forEachIndexed { i, cancelWhenRerun ->
-                values[i] = useBackgroundMemo(cancelWhenRerun = cancelWhenRerun) {
-                    gate.await()
-                    5
-                }
+            value = useBackgroundMemo {
+                gate.await()
+                5
             }
         }
         onMain { fragment.schedule(20) }
@@ -149,7 +208,183 @@ class ReactiveAndromedaFragmentTest {
         scenario.moveToState(Lifecycle.State.RESUMED)
 
         assertTrue(waitFor { isActive })
-        assertTrue("Values: $values", waitFor { values == listOf(5, 5) })
+        assertTrue(waitFor { value == 5 })
+    }
+
+    @Test
+    fun backgroundMemoIgnoresAReplacedRunThatFinishesLast() {
+        val gates = List(2) { CompletableDeferred<Unit>() }
+        var key = 0
+        var value: Int? = null
+        fragment.update = {
+            val current = key
+            value = useBackgroundMemo(current) {
+                gates[current].await()
+                current
+            }
+        }
+        onMain { fragment.schedule(20) }
+        Thread.sleep(100)
+        onMain { key = 1 }
+        Thread.sleep(100)
+
+        gates[1].complete(Unit)
+        assertTrue(waitFor { value == 1 })
+        gates[0].complete(Unit)
+        Thread.sleep(200)
+
+        assertEquals(1, value)
+    }
+
+    @Test
+    fun effectsAreNotCleanedUpOnPause() {
+        val events = mutableListOf<String>()
+        fragment.update = {
+            useEffect {
+                events.add("started")
+                onDispose { events.add("stopped") }
+            }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { events.size == 1 })
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        Thread.sleep(200)
+
+        assertEquals(listOf("started"), events)
+    }
+
+    @Test
+    fun resumeEffectsAreCleanedUpOnPauseAndWhenTheValuesChange() {
+        val events = mutableListOf<String>()
+        var key = 0
+        fragment.update = {
+            val current = key
+            useResumeEffect(current) {
+                events.add("started $current")
+                onPauseOrDispose { events.add("stopped $current") }
+            }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { events.size == 1 })
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+        assertEquals(listOf("started 0", "stopped 0"), events)
+
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        assertTrue("Events: $events", waitFor { events == listOf("started 0", "stopped 0", "started 0") })
+
+        onMain { key = 1 }
+        assertTrue(waitFor { events.size == 5 })
+        assertEquals(listOf("stopped 0", "started 1"), events.takeLast(2))
+
+        onActivity { it.supportFragmentManager.beginTransaction().detach(fragment).commitNow() }
+        assertEquals("stopped 1", events.last())
+        assertEquals(6, events.size)
+    }
+
+    @Test
+    fun effectsRunAfterTheUpdateInOrder() {
+        val events = mutableListOf<String>()
+        var key = 0
+        fragment.update = {
+            val current = key
+            val isNew = useMemo(current) { Ref(true) }
+            useEffect(current) {
+                events.add("first $current")
+                onDispose { events.add("cleanup first $current") }
+            }
+            useEffect(current) {
+                events.add("second $current")
+                onDispose { events.add("cleanup second $current") }
+            }
+            if (isNew.current) {
+                events.add("update $current")
+                isNew.current = false
+            }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { events.size == 3 })
+        assertEquals(listOf("update 0", "first 0", "second 0"), events)
+
+        onMain { key = 1 }
+
+        assertTrue(waitFor { events.size == 8 })
+        assertEquals(
+            listOf("update 1", "cleanup second 0", "cleanup first 0", "first 1", "second 1"),
+            events.takeLast(5)
+        )
+    }
+
+    @Test
+    fun backgroundEffectsStartAfterTheOtherEffects() {
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        fragment.update = {
+            useBackgroundEffect { events.add("background") }
+            useEffect { events.add("effect") }
+        }
+        onMain { fragment.schedule(20) }
+
+        assertTrue(waitFor { events.toList() == listOf("effect", "background") })
+    }
+
+    @Test
+    fun settingAnEqualStateKeepsTheOriginalValue() {
+        val original = listOf(1)
+        var shown: List<Int>? = null
+        var setItems: (List<Int>) -> Unit = {}
+        fragment.update = {
+            val (items, setter) = useState(original)
+            shown = items
+            setItems = setter
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { shown != null })
+
+        onMain { setItems(original.toMutableList()) }
+        Thread.sleep(100)
+
+        assertSame(original, shown)
+    }
+
+    @Test
+    fun destroyEffectsRunTheLatestActionWithTheView() {
+        val events = mutableListOf<Int>()
+        var key = 0
+        fragment.update = {
+            val current = key
+            useDestroyEffect { events.add(current) }
+        }
+        onMain { fragment.schedule(20) }
+        Thread.sleep(100)
+        onMain { key = 1 }
+        Thread.sleep(100)
+        scenario.moveToState(Lifecycle.State.STARTED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        assertEquals(emptyList<Int>(), events)
+
+        recreateView()
+
+        assertEquals(listOf(1), events)
+    }
+
+    @Test
+    fun pauseEffectsRunTheLatestActionOnce() {
+        val events = mutableListOf<Int>()
+        var key = 0
+        fragment.update = {
+            val current = key
+            usePauseEffect { events.add(current) }
+        }
+        onMain { fragment.schedule(20) }
+        Thread.sleep(100)
+        onMain { key = 1 }
+        Thread.sleep(100)
+
+        scenario.moveToState(Lifecycle.State.STARTED)
+
+        assertEquals(listOf(1), events)
     }
 
     @Test
@@ -215,7 +450,7 @@ class ReactiveAndromedaFragmentTest {
             }
         }
         var current = 0
-        fragment.update = { useFlow(flows[current], current) }
+        fragment.update = { useFlow(flows[current]) }
         onMain { fragment.schedule(20) }
         assertTrue(waitFor { active == setOf(0) })
 
@@ -262,17 +497,282 @@ class ReactiveAndromedaFragmentTest {
         assertEquals(1, events)
     }
 
-    private fun onMain(action: () -> Unit) = onActivity { action() }
+    @Test
+    fun releasesTheViewWhenItIsDestroyed() {
+        var view: WeakReference<View>? = null
+        fragment.update = {
+            val root = useRootView()
+            view = WeakReference(root)
+            val holder = useMemo(root) { ViewHolder(root) }
+            useEffect(holder, 1) { holder.view.alpha = 1f }
+            useEffect(root) { onDispose { root.alpha = 0f } }
+            useBackgroundEffect(root, repeat = true) { root.alpha = 1f }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { view != null })
+        Thread.sleep(100)
+
+        onActivity { it.supportFragmentManager.beginTransaction().detach(fragment).commitNow() }
+
+        assertTrue(waitFor {
+            Runtime.getRuntime().gc()
+            view?.get() == null
+        })
+    }
+
+    @Test
+    fun effectsMemosAndRefsStartOverForANewView() {
+        val runs = mutableListOf<String>()
+        fragment.update = {
+            val visits = useRef(0)
+            useMemo { runs.add("memo") }
+            useEffect {
+                visits.current++
+                runs.add("effect ${visits.current}")
+            }
+            useEffect { onDispose { runs.add("cleanup") } }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { runs.size == 2 })
+
+        recreateView()
+
+        assertTrue(waitFor { runs.size >= 5 })
+        assertEquals(listOf("memo", "effect 1", "cleanup", "memo", "effect 1"), runs)
+    }
+
+    @Test
+    fun keepsStateAndRetainedValuesForANewView() {
+        var created = 0
+        var shown: Pair<Int, Int>? = null
+        fragment.update = {
+            val (count, setCount) = useState(0)
+            val retained = useRetained { ++created }
+            useEffect { setCount(count + 1) }
+            shown = count to retained
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { shown == 1 to 1 })
+
+        recreateView()
+
+        assertTrue(waitFor { shown == 2 to 1 })
+    }
+
+    @Test
+    fun backgroundEffectsStopWithTheViewAndRunAgainForANewOne() {
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        fragment.update = {
+            useBackgroundEffect(state = BackgroundMinimumState.Any, cancelWhenBelowState = false) {
+                events.add("started")
+                try {
+                    awaitCancellation()
+                } finally {
+                    events.add("stopped")
+                }
+            }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { events.size == 1 })
+
+        recreateView()
+
+        assertTrue(waitFor { events.size >= 3 })
+        assertEquals(listOf("started", "stopped", "started"), events.toList())
+    }
+
+    @Test
+    fun keepsStateAndRetainedValuesWhenTheActivityIsRecreated() {
+        onActivity {
+            it.supportFragmentManager.beginTransaction().add(android.R.id.content, CountingFragment(), "counting").commitNow()
+        }
+        onMain { counting(it).setCount(5) }
+        assertTrue(waitFor { onMainResult { counting(it).count } == 5 })
+        val original = onMainResult { counting(it) }
+        val retained = original.retained
+
+        scenario.recreate()
+
+        assertTrue(waitFor { onMainResult { counting(it).count } == 5 })
+        val recreated = onMainResult { counting(it) }
+        assertNotSame(original, recreated)
+        assertSame(retained, recreated.retained)
+        assertNotSame(original.memo, recreated.memo)
+
+        // A setter from before, such as in work that is finishing, still updates the screen
+        onMain { original.setCount(6) }
+        assertTrue(waitFor { onMainResult { counting(it).count } == 6 })
+    }
+
+    @Test
+    fun startsOverForANewFragment() {
+        repeat(2) { i ->
+            val counter = CountingFragment()
+            onActivity { it.supportFragmentManager.beginTransaction().replace(android.R.id.content, counter).commitNow() }
+            assertTrue(waitFor { counter.count == 0 })
+            onMain { counter.setCount(i + 1) }
+            assertTrue(waitFor { counter.count == i + 1 })
+        }
+    }
+
+    @Test
+    fun stateChangesUpdateTheScreenWhileItIsVisibleButPaused() {
+        var shown: Int? = null
+        var setCount: (Int) -> Unit = {}
+        fragment.update = {
+            val (count, setter) = useState(0)
+            shown = count
+            setCount = setter
+        }
+        onMain { fragment.schedule(60_000) }
+        scenario.moveToState(Lifecycle.State.STARTED)
+        assertTrue(waitFor { shown == 0 })
+        Thread.sleep(100)
+
+        onMain { setCount(1) }
+
+        assertTrue(waitFor { shown == 1 })
+    }
+
+    @Test
+    fun loadedDataStartsOverForANewView() {
+        var loads = 0
+        var shown: Int? = null
+        fragment.update = {
+            shown = useBackgroundMemo { if (loads++ == 0) 1 else awaitCancellation() }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { shown == 1 })
+
+        recreateView()
+
+        assertTrue(waitFor { loads == 2 })
+        assertEquals(null, onMainResult { shown })
+    }
+
+    @Test
+    fun liveDataStartsWithTheValueItHas() {
+        val data = MutableLiveData<Int>()
+        val shown = mutableListOf<Int>()
+        onMain { data.value = 1 }
+        fragment.update = { shown.add(useLiveData(data, 0)) }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { shown.isNotEmpty() })
+
+        assertEquals(1, onMainResult { shown.first() })
+    }
+
+    @Test
+    fun clicksAndTopicsUseTheLatestCallback() {
+        val clicks = mutableListOf<Int>()
+        val topic = Topic()
+        var key = 0
+        var value: Int? = null
+        fragment.update = {
+            val current = key
+            useClickCallback(useRootView()) { clicks.add(current) }
+            value = useTopic(topic) { current }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { value == 0 })
+        onMain { key = 1 }
+        Thread.sleep(100)
+
+        onMain { fragment.requireView().performClick() }
+        topic.publish()
+
+        assertEquals(listOf(1), clicks)
+        assertTrue(waitFor { value == 1 })
+    }
+
+    @Test
+    fun backgroundCallbacksStopWithTheView() {
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        var start: () -> Unit = {}
+        fragment.update = {
+            val callback = useBackgroundCallback {
+                events.add("started")
+                try {
+                    awaitCancellation()
+                } finally {
+                    events.add("stopped")
+                }
+            }
+            start = { callback() }
+        }
+        onMain { fragment.schedule(20) }
+        Thread.sleep(100)
+        onMain { start() }
+        assertTrue(waitFor { events.size == 1 })
+
+        recreateView()
+
+        assertTrue(waitFor { events.toList() == listOf("started", "stopped") })
+    }
+
+    private fun counting(activity: TestActivity): CountingFragment {
+        return activity.supportFragmentManager.findFragmentByTag("counting") as CountingFragment
+    }
+
+    private fun <T> onMainResult(action: (TestActivity) -> T): T {
+        var result: Result<T>? = null
+        onActivity { result = runCatching { action(it) } }
+        return result!!.getOrThrow()
+    }
+
+    private fun recreateView() {
+        onActivity { it.supportFragmentManager.beginTransaction().detach(fragment).commitNow() }
+        onActivity { it.supportFragmentManager.beginTransaction().attach(fragment).commitNow() }
+        onMain { fragment.schedule(20) }
+    }
+
+    private class ViewHolder(val view: View)
+
+    private fun onMain(action: (TestActivity) -> Unit) = onActivity(action)
 
     private fun onActivity(action: (TestActivity) -> Unit) {
         scenario.onActivity { action(it) }
     }
 
-    class TestFragment : ReactiveAndromedaFragment() {
+    class CountingFragment : ReactiveAndromedaFragment() {
+        var count: Int? = null
+        var setCount: (Int) -> Unit = {}
+        var retained: Any? = null
+        var memo: Any? = null
+
+        override fun onCreateView(
+            inflater: LayoutInflater,
+            container: ViewGroup?,
+            savedInstanceState: Bundle?
+        ) = View(requireContext())
+
+        override fun onUpdate() {
+            val (value, setValue) = useState(0)
+            count = value
+            setCount = setValue
+            retained = useRetained { Any() }
+            memo = useMemo { Any() }
+        }
+    }
+
+    class UpdatingFragment(private val update: UpdatingFragment.() -> Unit = {}) : ReactiveAndromedaFragment() {
         var updates = 0
+
+        override fun onCreateView(
+            inflater: LayoutInflater,
+            container: ViewGroup?,
+            savedInstanceState: Bundle?
+        ) = View(requireContext())
+
+        override fun onUpdate() {
+            updates++
+            update()
+        }
+    }
+
+    class TestFragment : ReactiveAndromedaFragment() {
         var update: TestFragment.() -> Unit = {}
         var viewCreated: () -> Unit = {}
-        var cleanupOnPause = false
 
         override fun onCreateView(
             inflater: LayoutInflater,
@@ -285,20 +785,21 @@ class ReactiveAndromedaFragmentTest {
             viewCreated()
         }
 
-        override fun onPause() {
-            super.onPause()
-            if (cleanupOnPause) {
-                cleanupEffects()
-            }
-        }
+        private var requestUpdate: () -> Unit = {}
 
         override fun onUpdate() {
-            super.onUpdate()
-            updates++
+            val (count, setCount) = useViewState(0)
+            requestUpdate = { setCount(count + 1) }
             update()
         }
 
-        fun schedule(interval: Long) = scheduleUpdates(interval)
-        fun cancel() = cancelUpdates()
+        /**
+         * Updates now and after each [interval], until the view is destroyed
+         */
+        fun schedule(interval: Long) {
+            val view = view ?: return
+            requestUpdate()
+            view.postDelayed({ if (view == this.view) schedule(interval) }, interval)
+        }
     }
 }
