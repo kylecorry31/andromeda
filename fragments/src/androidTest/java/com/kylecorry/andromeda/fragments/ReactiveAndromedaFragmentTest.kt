@@ -9,7 +9,9 @@ import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ActivityScenario
 import com.kylecorry.andromeda.core.coroutines.BackgroundMinimumState
 import com.kylecorry.andromeda.core.ui.useDestroyEffect
+import com.kylecorry.andromeda.core.ui.useFirstShownEffect
 import com.kylecorry.andromeda.core.ui.useIntervalKey
+import com.kylecorry.andromeda.core.ui.useLatest
 import com.kylecorry.andromeda.core.ui.useLiveData
 import com.kylecorry.andromeda.core.ui.usePauseEffect
 import com.kylecorry.andromeda.core.ui.useResumeEffect
@@ -31,6 +33,7 @@ import org.junit.Test
 import java.lang.ref.WeakReference
 import java.time.Duration
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 
 class ReactiveAndromedaFragmentTest {
 
@@ -648,6 +651,90 @@ class ReactiveAndromedaFragmentTest {
 
         assertTrue(waitFor { loads == 2 })
         assertEquals(null, onMainResult { shown })
+    }
+
+    @Test
+    fun retainedDataIsShownUntilItLoadsAgainForANewView() {
+        var loads = 0
+        val gate = CompletableDeferred<Unit>()
+        val shown = mutableListOf<Int?>()
+        fragment.update = {
+            val value = useRetainedBackgroundMemo {
+                loads++
+                if (loads == 2) gate.await()
+                loads
+            }
+            if (shown.isEmpty() || shown.last() != value) shown.add(value)
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { onMainResult { shown.lastOrNull() } == 1 })
+        onMain { shown.clear() }
+
+        recreateView()
+        assertTrue(waitFor { onMainResult { loads } == 2 })
+        assertEquals(listOf<Int?>(1), onMainResult { shown.toList() })
+        gate.complete(Unit)
+
+        assertTrue(waitFor { onMainResult { shown.toList() } == listOf<Int?>(1, 2) })
+    }
+
+    @Test
+    fun retainedFlowIsShownUntilItHasANewValueForANewView() {
+        val collections = AtomicInteger()
+        val gate = CompletableDeferred<Unit>()
+        val source = flow {
+            val collection = collections.incrementAndGet()
+            if (collection == 2) gate.await()
+            emit(collection)
+            awaitCancellation()
+        }
+        val shown = mutableListOf<Int?>()
+        fragment.update = {
+            val value = useRetainedFlow(source)
+            if (shown.isEmpty() || shown.last() != value) shown.add(value)
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { onMainResult { shown.lastOrNull() } == 1 })
+        onMain { shown.clear() }
+
+        recreateView()
+        assertTrue(waitFor { collections.get() == 2 })
+        assertEquals(listOf<Int?>(1), onMainResult { shown.toList() })
+        gate.complete(Unit)
+
+        assertTrue(waitFor { onMainResult { shown.toList() } == listOf<Int?>(1, 2) })
+    }
+
+    @Test
+    fun firstShownEffectDoesNotRepeatForANewView() {
+        val events = mutableListOf<String>()
+        fragment.update = {
+            useFirstShownEffect { events.add("first shown") }
+            useEffect { events.add("shown") }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { onMainResult { events.size } == 2 })
+
+        recreateView()
+
+        assertTrue(waitFor { onMainResult { events.size } >= 3 })
+        assertEquals(listOf("first shown", "shown", "shown"), onMainResult { events.toList() })
+    }
+
+    @Test
+    fun latestIsReadByAnEffectThatRanBefore() {
+        var key = 0
+        var read: () -> Int = { -1 }
+        fragment.update = {
+            val latest = useLatest(key)
+            useEffect { read = { latest.current } }
+        }
+        onMain { fragment.schedule(20) }
+        assertTrue(waitFor { onMainResult { read() } == 0 })
+
+        onMain { key = 1 }
+
+        assertTrue(waitFor { onMainResult { read() } == 1 })
     }
 
     @Test

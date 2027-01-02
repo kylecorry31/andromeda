@@ -22,6 +22,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.DynamicColors
 import com.kylecorry.andromeda.core.coroutines.BackgroundMinimumState
 import com.kylecorry.andromeda.core.ui.ReactiveComponent
+import com.kylecorry.andromeda.core.ui.useLatest
 import com.kylecorry.andromeda.core.ui.useLiveData
 import com.kylecorry.luna.concurrency.CoroutineQueueRunner
 import com.kylecorry.luna.hooks.Hooks
@@ -375,7 +376,7 @@ fun <R, S, U, V, W> ReactiveComponent.useBackgroundCallback(
  * The latest value of a flow. The component updates when it changes, and it is only collected while the screen is in the
  * [state].
  *
- * It starts from null again with a new view, such as when returning to the screen.
+ * It starts from null again with a new view, such as when returning to the screen. Use [useRetainedFlow] to keep the last value.
  *
  * Compose: `flow.collectAsStateWithLifecycle(null, minActiveState = state)`
  * @param flow must be memoized, since it is collected again when it changes
@@ -391,16 +392,46 @@ fun <T> ReactiveComponent.useFlow(
     observeOn: CoroutineContext = Dispatchers.Main
 ): T? {
     val (value, setValue) = useViewState<T?>(null)
+    useCollect(flow, state, collectOn, observeOn, setValue)
+    return value
+}
+
+/**
+ * Like [useFlow], but it keeps the last value for as long as [ReactiveComponent.useState] does. Returning to the screen shows that
+ * value until the flow has a new one, so the screen doesn't flash empty.
+ *
+ * Compose: `flow.onEach { value = it }`, with the value in `retain { mutableStateOf(null) }`, collected like [useFlow]
+ * @param flow see [useFlow], and the same for the other parameters. Its values can outlive the view, so they must not hold a view,
+ * fragment, or activity.
+ * @return the latest value, or null if there hasn't been one yet
+ */
+fun <T> ReactiveComponent.useRetainedFlow(
+    flow: Flow<T>,
+    state: BackgroundMinimumState = BackgroundMinimumState.Started,
+    collectOn: CoroutineContext = Dispatchers.Default,
+    observeOn: CoroutineContext = Dispatchers.Main
+): T? {
+    val (value, setValue) = useState<T?>(null)
+    useCollect(flow, state, collectOn, observeOn, setValue)
+    return value
+}
+
+private fun <T> ReactiveComponent.useCollect(
+    flow: Flow<T>,
+    state: BackgroundMinimumState,
+    collectOn: CoroutineContext,
+    observeOn: CoroutineContext,
+    onValue: (T) -> Unit
+) {
     useBackgroundEffect(flow, state = state, repeat = true) {
         withContext(collectOn) {
             flow.collect {
                 withContext(observeOn) {
-                    setValue(it)
+                    onValue(it)
                 }
             }
         }
     }
-    return value
 }
 
 /**
@@ -452,8 +483,7 @@ fun <T : ITopic, V> ReactiveComponent.useTopic(
     vararg values: Any?,
     mapper: (T) -> V
 ): V {
-    val latestMapper = useRef(mapper)
-    latestMapper.current = mapper
+    val latestMapper = useLatest(mapper)
 
     val flow = useMemo(topic, *values) {
         topic.flow
@@ -498,7 +528,7 @@ fun <T : Any> ReactiveComponent.useTopic(topic: com.kylecorry.luna.topics.generi
  *
  * It loads like [useBackgroundEffect]: again when the [values] change, and never with an old result replacing a newer one. The
  * previous value is returned while a new one loads. It starts from null again with a new view, such as when returning to the
- * screen. To keep a value that is slow to load, set it with [ReactiveComponent.useState] from [useBackgroundEffect].
+ * screen. Use [useRetainedBackgroundMemo] to keep the last value.
  *
  * Compose: `produceState(null, values) { owner.runInState(state) { value = block() } }`
  * @param values everything the block reads that can change
@@ -526,14 +556,40 @@ fun <T> ReactiveComponent.useBackgroundMemo(
 }
 
 /**
+ * Like [useBackgroundMemo], but it keeps the last value for as long as [ReactiveComponent.useState] does. Returning to the screen
+ * shows that value while it loads again, so the screen doesn't flash empty.
+ *
+ * Compose: `LaunchedEffect(values) { owner.runInState(state) { value = block() } }`, with the value in
+ * `retain { mutableStateOf(null) }`
+ * @param values see [useBackgroundMemo], and the same for the other parameters. The value can outlive the view, so it must not hold
+ * a view, fragment, or activity.
+ * @return the last value that loaded, or null if none has
+ */
+fun <T> ReactiveComponent.useRetainedBackgroundMemo(
+    vararg values: Any?,
+    state: BackgroundMinimumState = BackgroundMinimumState.Resumed,
+    cancelWhenBelowState: Boolean = true,
+    block: suspend CoroutineScope.() -> T
+): T? {
+    val (value, setValue) = useState<T?>(null)
+    useBackgroundEffect(
+        *values,
+        state = state,
+        cancelWhenBelowState = cancelWhenBelowState
+    ) {
+        setValue(block())
+    }
+    return value
+}
+
+/**
  * Runs the latest [callback] when the view is clicked, so it can read any value from the update. It replaces the view's click
  * listener.
  *
  * Compose: `Modifier.clickable { callback() }`, or the `onClick` of the component
  */
 fun ReactiveComponent.useClickCallback(view: View, callback: () -> Unit) {
-    val latestCallback = useRef(callback)
-    latestCallback.current = callback
+    val latestCallback = useLatest(callback)
 
     useEffect(view) {
         view.setOnClickListener { latestCallback.current() }

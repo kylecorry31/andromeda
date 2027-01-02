@@ -145,8 +145,7 @@ interface ReactiveComponent {
     /**
      * Holds a value that can change without causing an update, such as the previous reading. It starts over with a new view.
      *
-     * It is also how a listener that is only set once can read the latest value: set [Ref.current] every update, and read it in the
-     * listener.
+     * Use [useLatest] for a listener that is only set once but has to read the latest value.
      *
      * Compose: `remember { Ref(initialValue) }`
      */
@@ -192,6 +191,23 @@ class ResumeEffectScope(private val effect: EffectScope) {
     fun onPauseOrDispose(cleanup: () -> Unit) {
         effect.onDispose(cleanup)
     }
+}
+
+/**
+ * Holds the [value] from the latest update, so a listener or effect that is only set once can read it. Read [Ref.current] in the
+ * listener, and not during the update.
+ *
+ * ```
+ * val latestCount = useLatest(count)
+ * useEffect(button) { button.setOnClickListener { save(latestCount.current) } }
+ * ```
+ *
+ * Compose: `rememberUpdatedState(value)`
+ */
+fun <T> ReactiveComponent.useLatest(value: T): Ref<T> {
+    val latest = useRef(value)
+    latest.current = value
+    return latest
 }
 
 /**
@@ -309,8 +325,7 @@ inline fun <reified T : Any> ReactiveComponent.useService(): T {
 fun ReactiveComponent.useLifecycleEffect(lifecycleEvent: Lifecycle.Event, action: () -> Unit) {
     require(lifecycleEvent != Lifecycle.Event.ON_DESTROY) { "Use useDestroyEffect instead" }
     val owner = useLifecycleOwner()
-    val latestAction = useRef(action)
-    latestAction.current = action
+    val latestAction = useLatest(action)
 
     useEffect(owner, lifecycleEvent) {
         val observer = LifecycleEventObserver { _, event ->
@@ -365,9 +380,24 @@ fun ReactiveComponent.useResumeEffect(vararg values: Any?, action: ResumeEffectS
  * Compose: `DisposableEffect(Unit) { onDispose { latestAction() } }`, with the latest action from `rememberUpdatedState`
  */
 fun ReactiveComponent.useDestroyEffect(action: () -> Unit) {
-    val latestAction = useRef(action)
-    latestAction.current = action
+    val latestAction = useLatest(action)
     useEffect { onDispose { latestAction.current() } }
+}
+
+/**
+ * Runs the [action] the first time the screen is shown, but not when the user returns to it or the activity is recreated. Use it
+ * for things which shouldn't repeat, such as opening a dialog or another app.
+ *
+ * Compose: `val wasShown = retain { Ref(false) }`, which is checked and set in a `LaunchedEffect(Unit)`
+ */
+fun ReactiveComponent.useFirstShownEffect(action: () -> Unit) {
+    val wasShown = useRetained { Ref(false) }
+    useEffect {
+        if (!wasShown.current) {
+            wasShown.current = true
+            action()
+        }
+    }
 }
 
 /**
@@ -425,12 +455,11 @@ fun ReactiveComponent.useTimer(
     actionBehavior: TimerActionBehavior = TimerActionBehavior.Wait,
     runnable: suspend () -> Unit
 ) {
-    val runnableRef = useRef(runnable)
-    runnableRef.current = runnable
+    val latestRunnable = useLatest(runnable)
 
     val timer = useMemo {
         CoroutineTimer(scope, observeOn, actionBehavior) {
-            runnableRef.current()
+            latestRunnable.current()
         }
     }
 
